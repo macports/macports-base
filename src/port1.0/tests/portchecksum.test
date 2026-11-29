@@ -182,5 +182,34 @@ test checksum_main {
     file delete -force file2
 } -result "Checksum main successful."
 
+test checksum_main_blake3_mismatch {
+    A BLAKE3 checksum from the Portfile matches an empty file, but not after the file changes.
+} -setup {
+    set distpath [makeDirectory blake3-distfiles]
+    set all_dist_files {blake3-test.txt}
+    set checksum.skip no
+    set saved_checksums [option checksums]
+    checksums blake3 af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262
+    unset -nocomplain checksums_array
+
+    set distfile [file join $distpath [lindex $all_dist_files 0]]
+    close [open $distfile w]
+} -body {
+    if {[portchecksum::checksum_main] != 0} {
+        error "Matching BLAKE3 checksum was not accepted"
+    }
+    set chan [open $distfile a]
+    puts -nonewline $chan changed
+    close $chan
+
+    # Start the second verification without the previous parsed checksums.
+    unset checksums_array
+    portchecksum::checksum_main
+} -cleanup {
+    option checksums $saved_checksums
+    unset -nocomplain checksums_array
+    removeDirectory blake3-distfiles
+} -returnCodes error -result "Unable to verify file checksums" \
+    -errorOutput "Error: Checksum (blake3) mismatch for blake3-test.txt\n"
 
 cleanupTests
