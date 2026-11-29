@@ -71,11 +71,17 @@ proc main {pextlibname} {
         exit 1
     }
 
-    # Exercise the upstream 1025-byte test vector to cross the chunk boundary.
-    write_blake3_test_vector_file $largetestfile 1025
-    if {[blake3 file $largetestfile] != "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444"} {
-        puts {[blake3 file $largetestfile] != "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444"}
-        exit 1
+    # Upstream vectors crossing the chunk and read-buffer boundaries.
+    foreach {length expected} {
+        1025   d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444
+        102400 bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085
+    } {
+        write_blake3_test_vector_file $largetestfile $length
+        set actual [blake3 file $largetestfile]
+        if {$actual ne $expected} {
+            puts "blake3 ($length bytes): expected $expected, got $actual"
+            exit 1
+        }
     }
 
     # delete the file.

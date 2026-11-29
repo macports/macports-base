@@ -47,7 +47,8 @@
 
 static char *BLAKE3_File(const char *filename, char *buf)
 {
-    unsigned char buffer[BUFSIZ];
+    /* Feed several chunks at once so BLAKE3 can use wide SIMD. */
+    unsigned char buffer[64 * 1024];
     blake3_hasher hasher;
     unsigned char digest[BLAKE3_DIGEST_LENGTH];
     static const char hex[] = "0123456789abcdef";
