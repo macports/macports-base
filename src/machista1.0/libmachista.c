@@ -59,6 +59,11 @@
 #include <mach-o/loader.h>
 
 #include <libkern/OSByteOrder.h>
+
+#ifdef __BLOCKS__
+#include <dlfcn.h>
+#include <limits.h>
+#endif
 #endif
 
 #include "libmachista.h"
@@ -512,6 +517,51 @@ static int parse_ar (macho_t *mt, macho_input_t *input) {
 }
 #endif
 
+#if defined(__MACH__) && defined(__BLOCKS__)
+typedef struct dyld_shared_cache_s *dyld_shared_cache_t;
+typedef struct dyld_image_s *dyld_image_t;
+
+static bool driverkit_cache_contains_path(const char *filepath)
+{
+    if (strncmp(filepath, "/System/DriverKit/", sizeof("/System/DriverKit/") - 1) != 0)
+        return false;
+
+    /* The regular dyld lookup only sees the current process's shared cache.
+       Look up the private cache-reading APIs at runtime for older systems. */
+    bool (*cache_for_file)(const char *, void (^)(dyld_shared_cache_t)) =
+        dlsym(RTLD_DEFAULT, "dyld_shared_cache_for_file");
+    void (*for_each_image)(dyld_shared_cache_t, void (^)(dyld_image_t)) =
+        dlsym(RTLD_DEFAULT, "dyld_shared_cache_for_each_image");
+    const char *(*get_installname)(dyld_image_t) =
+        dlsym(RTLD_DEFAULT, "dyld_image_get_installname");
+    if (cache_for_file == NULL || for_each_image == NULL || get_installname == NULL)
+        return false;
+
+    static const char *const cache_dirs[] = {
+        "/System/Cryptexes/OS/System/DriverKit/System/Library/dyld",
+        "/System/Volumes/Preboot/Cryptexes/OS/System/DriverKit/System/Library/dyld",
+        "/System/DriverKit/System/Library/dyld",
+    };
+    static const char *const cache_archs[] = { "arm64e", "x86_64", "x86_64h" };
+    __block bool found = false;
+    for (size_t dir = 0; dir < sizeof(cache_dirs) / sizeof(cache_dirs[0]) && !found; dir++) {
+        for (size_t arch = 0; arch < sizeof(cache_archs) / sizeof(cache_archs[0]) && !found; arch++) {
+            char cache_path[PATH_MAX];
+            snprintf(cache_path, sizeof(cache_path), "%s/dyld_shared_cache_%s",
+                     cache_dirs[dir], cache_archs[arch]);
+            cache_for_file(cache_path, ^(dyld_shared_cache_t cache) {
+                for_each_image(cache, ^(dyld_image_t image) {
+                    const char *name = get_installname(image);
+                    if (name != NULL && strcmp(name, filepath) == 0)
+                        found = true;
+                });
+            });
+        }
+    }
+    return found;
+}
+#endif
+
 /* Parse a (possible Mach-O) file. For a more detailed description, see the header */
 #ifdef __MACH__
 int macho_parse_file(macho_handle_t *handle, const char *filepath, const macho_t **res) {
@@ -539,6 +589,11 @@ int macho_parse_file(macho_handle_t *handle, const char *filepath, const macho_t
             }
         }
 #endif /* HAVE__DYLD_SHARED_CACHE_CONTAINS_PATH */
+#ifdef __BLOCKS__
+        if (driverkit_cache_contains_path(filepath)) {
+            return MACHO_ECACHE;
+        }
+#endif
         return MACHO_EFILE;
     }
 
