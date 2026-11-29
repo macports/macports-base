@@ -3,6 +3,8 @@
 ###
 
 Release 2.13.0 (unreleased)
+    - Recognize libraries in the DriverKit shared cache during rev-upgrade.
+
     - Added a --purge option for 'port clean' that quickly and
       unconditionally deletes all files of the chosen type(s).
       (jmr in 22e1abd)
