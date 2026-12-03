@@ -56,7 +56,7 @@ include $(srcdir)/../../Mk/macports.tea.mk
 # Unpatched files are compiled directly from the source tree.
 # SIMD backends are built through wrappers in blake3/arch/ that compile to
 # nothing on other architectures, so universal builds can include them all.
-BLAKE3_CFLAGS = -include config.h -include $(srcdir)/blake3/arch/blake3_arch.h -I$(srcdir)/blake3/src ${CFLAGS} ${CPPFLAGS} ${SHLIB_CFLAGS}
+BLAKE3_CFLAGS = -include config.h -include $(srcdir)/blake3/arch/blake3_arch.h -I$(srcdir)/blake3/src ${CPPFLAGS} ${CFLAGS} ${SHLIB_CFLAGS}
 
 blake3/blake3_dispatch.c: $(srcdir)/blake3/src/blake3_dispatch.c \
                            $(srcdir)/blake3/patches/blake3_dispatch.c.patch
