@@ -54,7 +54,9 @@ include $(srcdir)/../../Mk/macports.tea.mk
 # BLAKE3 vendored sources live in blake3/src/; patches in blake3/patches/.
 # Files that need patching are copied to the build tree and patched there.
 # Unpatched files are compiled directly from the source tree.
-BLAKE3_CFLAGS = -include config.h -I$(srcdir)/blake3/src ${CFLAGS} ${CPPFLAGS} ${SHLIB_CFLAGS}
+# SIMD backends are built through wrappers in blake3/arch/ that compile to
+# nothing on other architectures, so universal builds can include them all.
+BLAKE3_CFLAGS = -include config.h -include $(srcdir)/blake3/arch/blake3_arch.h -I$(srcdir)/blake3/src ${CFLAGS} ${CPPFLAGS} ${SHLIB_CFLAGS}
 
 blake3/blake3_dispatch.c: $(srcdir)/blake3/src/blake3_dispatch.c \
                            $(srcdir)/blake3/patches/blake3_dispatch.c.patch
@@ -74,23 +76,23 @@ blake3/blake3_portable.o: $(srcdir)/blake3/src/blake3_portable.c
 	@mkdir -p blake3
 	${CC} -c $(BLAKE3_CFLAGS) $< -o $@
 
-blake3/blake3_neon.o: $(srcdir)/blake3/src/blake3_neon.c
+blake3/blake3_neon.o: $(srcdir)/blake3/arch/blake3_neon.c $(srcdir)/blake3/src/blake3_neon.c
 	@mkdir -p blake3
 	${CC} -c $(BLAKE3_CFLAGS) $< -o $@
 
-blake3/blake3_sse2_x86-64_unix.o: $(srcdir)/blake3/src/blake3_sse2_x86-64_unix.S
+blake3/blake3_sse2_x86-64_unix.o: $(srcdir)/blake3/arch/blake3_sse2_x86-64_unix.S $(srcdir)/blake3/src/blake3_sse2_x86-64_unix.S
 	@mkdir -p blake3
 	${CC} -c $(BLAKE3_CFLAGS) $< -o $@
 
-blake3/blake3_sse41_x86-64_unix.o: $(srcdir)/blake3/src/blake3_sse41_x86-64_unix.S
+blake3/blake3_sse41_x86-64_unix.o: $(srcdir)/blake3/arch/blake3_sse41_x86-64_unix.S $(srcdir)/blake3/src/blake3_sse41_x86-64_unix.S
 	@mkdir -p blake3
 	${CC} -c $(BLAKE3_CFLAGS) $< -o $@
 
-blake3/blake3_avx2_x86-64_unix.o: $(srcdir)/blake3/src/blake3_avx2_x86-64_unix.S
+blake3/blake3_avx2_x86-64_unix.o: $(srcdir)/blake3/arch/blake3_avx2_x86-64_unix.S $(srcdir)/blake3/src/blake3_avx2_x86-64_unix.S
 	@mkdir -p blake3
 	${CC} -c $(BLAKE3_CFLAGS) $< -o $@
 
-blake3/blake3_avx512_x86-64_unix.o: $(srcdir)/blake3/src/blake3_avx512_x86-64_unix.S
+blake3/blake3_avx512_x86-64_unix.o: $(srcdir)/blake3/arch/blake3_avx512_x86-64_unix.S $(srcdir)/blake3/src/blake3_avx512_x86-64_unix.S
 	@mkdir -p blake3
 	${CC} -c $(BLAKE3_CFLAGS) $< -o $@
 

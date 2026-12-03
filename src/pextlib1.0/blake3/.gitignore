@@ -1,3 +1,4 @@
 # Build artifacts (patched sources and object files)
 *.c
 *.o
+!/arch/*.c
