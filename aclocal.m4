@@ -1057,6 +1057,7 @@ AC_DEFUN([MP_TAR_KEEP_OLD],[
 		AC_MSG_RESULT([no])
 		TAR_K=
 	fi
+	rm -rf conftest_dir conftest.tar
 	AC_SUBST(TAR_K)
 ])
 

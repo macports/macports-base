@@ -86,3 +86,27 @@ jobs:
           echo "Uploading manpage HTML files"
           rsync -avzhC --progress --delay-updates --delete-after doc/*.html "${MANPAGE_SSH_HOST}:./"
           rm -f ssh_key ssh_known_hosts
+
+  universal-macos:
+    name: macOS universal build
+    runs-on: macos-15
+    env:
+      CFLAGS: "-pipe -Os -arch arm64 -arch x86_64"
+      LDFLAGS: "-arch arm64 -arch x86_64"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Configure MacPorts Base
+        run: ./configure --enable-readline
+      - name: Build MacPorts Base
+        run: make -j"$(sysctl -n hw.activecpu)"
+      - name: Verify Pextlib architectures and checksums
+        working-directory: src/pextlib1.0
+        run: |
+          lipo Pextlib.dylib -verify_arch arm64
+          lipo Pextlib.dylib -verify_arch x86_64
+          nm -arch arm64 Pextlib.dylib | grep -q '_blake3_hash_many_neon$'
+          nm -arch x86_64 Pextlib.dylib | grep -q '_blake3_hash_many_avx2$'
+          ../../tests/test-tclsh ./tests/checksums.tcl ./Pextlib.dylib

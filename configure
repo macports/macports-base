@@ -6659,6 +6659,7 @@ printf '%s\n' "yes" >&6; }
 printf '%s\n' "no" >&6; }
 		TAR_K=
 	fi
+	rm -rf conftest_dir conftest.tar
 
 
 
@@ -8272,170 +8273,159 @@ esac
 fi
 
 
-# BLAKE3 SIMD support - determine which architecture-specific sources to build
+# BLAKE3 SIMD support - determine which architecture-specific sources to build.
+# The SIMD sources are built through wrappers in blake3/arch/ that compile to
+# nothing on other architectures, so a universal build can include the backends
+# for all of its architectures and blake3_dispatch.c picks the right one for
+# each slice at compile time.
 BLAKE3_OBJS="blake3/blake3.o blake3/blake3_dispatch.o blake3/blake3_portable.o"
-case "$host_cpu" in
-    x86_64)
-        if test "x$enable_blake3_simd" = "xno"; then
+blake3_archs=
+case "$host_os" in
+darwin*)
+    blake3_archs=`printf '%s\n' "$CC $CFLAGS $CPPFLAGS" | awk '{
+        for (i = 1; i < NF; i++) {
+            if ($i == "-arch" && !seen[$(i+1)]++) {
+                printf "%s%s", separator, $(i+1)
+                separator = " "
+            }
+        }
+    }'`
+    ;;
+esac
+if test -z "$blake3_archs"; then
+    blake3_archs=$host_cpu
+fi
+blake3_x86_64=no
+blake3_neon=no
+if test "x$enable_blake3_simd" != "xno"; then
+    for blake3_arch in $blake3_archs; do
+        case "$blake3_arch" in
+            x86_64|x86_64h) blake3_x86_64=yes ;;
+            aarch64|arm64) blake3_neon=yes ;;
+        esac
+    done
+fi
+blake3_simd=
 
-printf '%s\n' "#define BLAKE3_NO_SSE2 1" >>confdefs.h
-
-
-printf '%s\n' "#define BLAKE3_NO_SSE41 1" >>confdefs.h
-
-
-printf '%s\n' "#define BLAKE3_NO_AVX2 1" >>confdefs.h
-
-
-printf '%s\n' "#define BLAKE3_NO_AVX512 1" >>confdefs.h
-
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for BLAKE3 SIMD support" >&5
-printf %s "checking for BLAKE3 SIMD support... " >&6; }
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: portable C (SIMD disabled)" >&5
-printf '%s\n' "portable C (SIMD disabled)" >&6; }
-        else
-            blake3_x86_simd=
-
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the assembler supports BLAKE3 SSE2 sources" >&5
+blake3_x86_simd=
+if test "x$blake3_x86_64" = "xyes"; then
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the assembler supports BLAKE3 SSE2 sources" >&5
 printf %s "checking whether the assembler supports BLAKE3 SSE2 sources... " >&6; }
 if test ${mp_cv_blake3_sse2_asm+y}
 then :
   printf %s "(cached) " >&6
 else case e in #(
   e)
-                rm -f conftest*
-                if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/src/blake3_sse2_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
-                    mp_cv_blake3_sse2_asm=yes
-                else
-                    mp_cv_blake3_sse2_asm=no
-                fi
-                rm -f conftest*
-             ;;
+        rm -f conftest.o
+        if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/arch/blake3_sse2_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
+            mp_cv_blake3_sse2_asm=yes
+        else
+            mp_cv_blake3_sse2_asm=no
+        fi
+        rm -f conftest.o
+     ;;
 esac
 fi
 { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $mp_cv_blake3_sse2_asm" >&5
 printf '%s\n' "$mp_cv_blake3_sse2_asm" >&6; }
-            if test "x$mp_cv_blake3_sse2_asm" = "xyes"; then
-                BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_sse2_x86-64_unix.o"
-                blake3_x86_simd="${blake3_x86_simd}SSE2/"
-            else
+    if test "x$mp_cv_blake3_sse2_asm" = "xyes"; then
+        BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_sse2_x86-64_unix.o"
+        blake3_x86_simd="${blake3_x86_simd}SSE2/"
+    else
 
 printf '%s\n' "#define BLAKE3_NO_SSE2 1" >>confdefs.h
 
-            fi
+    fi
 
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the assembler supports BLAKE3 SSE4.1 sources" >&5
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the assembler supports BLAKE3 SSE4.1 sources" >&5
 printf %s "checking whether the assembler supports BLAKE3 SSE4.1 sources... " >&6; }
 if test ${mp_cv_blake3_sse41_asm+y}
 then :
   printf %s "(cached) " >&6
 else case e in #(
   e)
-                rm -f conftest*
-                if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/src/blake3_sse41_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
-                    mp_cv_blake3_sse41_asm=yes
-                else
-                    mp_cv_blake3_sse41_asm=no
-                fi
-                rm -f conftest*
-             ;;
+        rm -f conftest.o
+        if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/arch/blake3_sse41_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
+            mp_cv_blake3_sse41_asm=yes
+        else
+            mp_cv_blake3_sse41_asm=no
+        fi
+        rm -f conftest.o
+     ;;
 esac
 fi
 { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $mp_cv_blake3_sse41_asm" >&5
 printf '%s\n' "$mp_cv_blake3_sse41_asm" >&6; }
-            if test "x$mp_cv_blake3_sse41_asm" = "xyes"; then
-                BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_sse41_x86-64_unix.o"
-                blake3_x86_simd="${blake3_x86_simd}SSE41/"
-            else
+    if test "x$mp_cv_blake3_sse41_asm" = "xyes"; then
+        BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_sse41_x86-64_unix.o"
+        blake3_x86_simd="${blake3_x86_simd}SSE41/"
+    else
 
 printf '%s\n' "#define BLAKE3_NO_SSE41 1" >>confdefs.h
 
-            fi
+    fi
 
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the assembler supports BLAKE3 AVX2 sources" >&5
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the assembler supports BLAKE3 AVX2 sources" >&5
 printf %s "checking whether the assembler supports BLAKE3 AVX2 sources... " >&6; }
 if test ${mp_cv_blake3_avx2_asm+y}
 then :
   printf %s "(cached) " >&6
 else case e in #(
   e)
-                rm -f conftest*
-                if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/src/blake3_avx2_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
-                    mp_cv_blake3_avx2_asm=yes
-                else
-                    mp_cv_blake3_avx2_asm=no
-                fi
-                rm -f conftest*
-             ;;
+        rm -f conftest.o
+        if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/arch/blake3_avx2_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
+            mp_cv_blake3_avx2_asm=yes
+        else
+            mp_cv_blake3_avx2_asm=no
+        fi
+        rm -f conftest.o
+     ;;
 esac
 fi
 { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $mp_cv_blake3_avx2_asm" >&5
 printf '%s\n' "$mp_cv_blake3_avx2_asm" >&6; }
-            if test "x$mp_cv_blake3_avx2_asm" = "xyes"; then
-                BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_avx2_x86-64_unix.o"
-                blake3_x86_simd="${blake3_x86_simd}AVX2/"
-            else
+    if test "x$mp_cv_blake3_avx2_asm" = "xyes"; then
+        BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_avx2_x86-64_unix.o"
+        blake3_x86_simd="${blake3_x86_simd}AVX2/"
+    else
 
 printf '%s\n' "#define BLAKE3_NO_AVX2 1" >>confdefs.h
 
-            fi
+    fi
 
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the assembler supports BLAKE3 AVX512 sources" >&5
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking whether the assembler supports BLAKE3 AVX512 sources" >&5
 printf %s "checking whether the assembler supports BLAKE3 AVX512 sources... " >&6; }
 if test ${mp_cv_blake3_avx512_asm+y}
 then :
   printf %s "(cached) " >&6
 else case e in #(
   e)
-                rm -f conftest*
-                if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/src/blake3_avx512_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
-                    mp_cv_blake3_avx512_asm=yes
-                else
-                    mp_cv_blake3_avx512_asm=no
-                fi
-                rm -f conftest*
-             ;;
+        rm -f conftest.o
+        if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/arch/blake3_avx512_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
+            mp_cv_blake3_avx512_asm=yes
+        else
+            mp_cv_blake3_avx512_asm=no
+        fi
+        rm -f conftest.o
+     ;;
 esac
 fi
 { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $mp_cv_blake3_avx512_asm" >&5
 printf '%s\n' "$mp_cv_blake3_avx512_asm" >&6; }
-            if test "x$mp_cv_blake3_avx512_asm" = "xyes"; then
-                BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_avx512_x86-64_unix.o"
-                blake3_x86_simd="${blake3_x86_simd}AVX512"
-            else
+    if test "x$mp_cv_blake3_avx512_asm" = "xyes"; then
+        BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_avx512_x86-64_unix.o"
+        blake3_x86_simd="${blake3_x86_simd}AVX512"
+    else
 
 printf '%s\n' "#define BLAKE3_NO_AVX512 1" >>confdefs.h
 
-            fi
+    fi
 
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for BLAKE3 SIMD support" >&5
-printf %s "checking for BLAKE3 SIMD support... " >&6; }
-            if test -n "$blake3_x86_simd"; then
-                blake3_x86_simd=`echo "$blake3_x86_simd" | sed 's:/$::'`
-                { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: x86-64 assembly (${blake3_x86_simd})" >&5
-printf '%s\n' "x86-64 assembly (${blake3_x86_simd})" >&6; }
-            else
-                { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: portable C (no supported x86-64 assembly)" >&5
-printf '%s\n' "portable C (no supported x86-64 assembly)" >&6; }
-            fi
-        fi
-        ;;
-    aarch64|arm64)
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for BLAKE3 SIMD support" >&5
-printf %s "checking for BLAKE3 SIMD support... " >&6; }
-        if test "x$enable_blake3_simd" = "xno"; then
-
-printf '%s\n' "#define BLAKE3_USE_NEON 0" >>confdefs.h
-
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: portable C (SIMD disabled)" >&5
-printf '%s\n' "portable C (SIMD disabled)" >&6; }
-        else
-            BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_neon.o"
-            { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: ARM NEON" >&5
-printf '%s\n' "ARM NEON" >&6; }
-        fi
-        ;;
-    *)
+    if test -n "$blake3_x86_simd"; then
+        blake3_x86_simd=`echo "$blake3_x86_simd" | sed 's:/$::'`
+        blake3_simd="x86-64 assembly (${blake3_x86_simd})"
+    fi
+else
 
 printf '%s\n' "#define BLAKE3_NO_SSE2 1" >>confdefs.h
 
@@ -8448,12 +8438,29 @@ printf '%s\n' "#define BLAKE3_NO_AVX2 1" >>confdefs.h
 
 printf '%s\n' "#define BLAKE3_NO_AVX512 1" >>confdefs.h
 
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for BLAKE3 SIMD support" >&5
+fi
+
+if test "x$blake3_neon" = "xyes"; then
+    BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_neon.o"
+    blake3_simd="${blake3_simd:+$blake3_simd, }ARM NEON"
+else
+
+printf '%s\n' "#define BLAKE3_USE_NEON 0" >>confdefs.h
+
+fi
+
+{ printf '%s\n' "$as_me:${as_lineno-$LINENO}: checking for BLAKE3 SIMD support" >&5
 printf %s "checking for BLAKE3 SIMD support... " >&6; }
-        { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: portable C" >&5
+if test -n "$blake3_simd"; then
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: $blake3_simd" >&5
+printf '%s\n' "$blake3_simd" >&6; }
+elif test "x$enable_blake3_simd" = "xno"; then
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: portable C (SIMD disabled)" >&5
+printf '%s\n' "portable C (SIMD disabled)" >&6; }
+else
+    { printf '%s\n' "$as_me:${as_lineno-$LINENO}: result: portable C" >&5
 printf '%s\n' "portable C" >&6; }
-        ;;
-esac
+fi
 
 
 # Check for readline

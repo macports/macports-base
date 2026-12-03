@@ -305,112 +305,132 @@ AC_ARG_ENABLE([blake3-simd],
     [enable_blake3_simd=$enableval],
     [enable_blake3_simd=yes])
 
-# BLAKE3 SIMD support - determine which architecture-specific sources to build
+# BLAKE3 SIMD support - determine which architecture-specific sources to build.
+# The SIMD sources are built through wrappers in blake3/arch/ that compile to
+# nothing on other architectures, so a universal build can include the backends
+# for all of its architectures and blake3_dispatch.c picks the right one for
+# each slice at compile time.
 BLAKE3_OBJS="blake3/blake3.o blake3/blake3_dispatch.o blake3/blake3_portable.o"
-case "$host_cpu" in
-    x86_64)
-        if test "x$enable_blake3_simd" = "xno"; then
-            AC_DEFINE([BLAKE3_NO_SSE2], [1], [Disable BLAKE3 SSE2 support.])
-            AC_DEFINE([BLAKE3_NO_SSE41], [1], [Disable BLAKE3 SSE41 support.])
-            AC_DEFINE([BLAKE3_NO_AVX2], [1], [Disable BLAKE3 AVX2 support.])
-            AC_DEFINE([BLAKE3_NO_AVX512], [1], [Disable BLAKE3 AVX512 support.])
-            AC_MSG_CHECKING([for BLAKE3 SIMD support])
-            AC_MSG_RESULT([portable C (SIMD disabled)])
-        else
-            blake3_x86_simd=
-
-            AC_CACHE_CHECK([whether the assembler supports BLAKE3 SSE2 sources], [mp_cv_blake3_sse2_asm], [
-                rm -f conftest*
-                if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/src/blake3_sse2_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
-                    mp_cv_blake3_sse2_asm=yes
-                else
-                    mp_cv_blake3_sse2_asm=no
-                fi
-                rm -f conftest*
-            ])
-            if test "x$mp_cv_blake3_sse2_asm" = "xyes"; then
-                BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_sse2_x86-64_unix.o"
-                blake3_x86_simd="${blake3_x86_simd}SSE2/"
-            else
-                AC_DEFINE([BLAKE3_NO_SSE2], [1], [Disable BLAKE3 SSE2 support.])
-            fi
-
-            AC_CACHE_CHECK([whether the assembler supports BLAKE3 SSE4.1 sources], [mp_cv_blake3_sse41_asm], [
-                rm -f conftest*
-                if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/src/blake3_sse41_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
-                    mp_cv_blake3_sse41_asm=yes
-                else
-                    mp_cv_blake3_sse41_asm=no
-                fi
-                rm -f conftest*
-            ])
-            if test "x$mp_cv_blake3_sse41_asm" = "xyes"; then
-                BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_sse41_x86-64_unix.o"
-                blake3_x86_simd="${blake3_x86_simd}SSE41/"
-            else
-                AC_DEFINE([BLAKE3_NO_SSE41], [1], [Disable BLAKE3 SSE41 support.])
-            fi
-
-            AC_CACHE_CHECK([whether the assembler supports BLAKE3 AVX2 sources], [mp_cv_blake3_avx2_asm], [
-                rm -f conftest*
-                if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/src/blake3_avx2_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
-                    mp_cv_blake3_avx2_asm=yes
-                else
-                    mp_cv_blake3_avx2_asm=no
-                fi
-                rm -f conftest*
-            ])
-            if test "x$mp_cv_blake3_avx2_asm" = "xyes"; then
-                BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_avx2_x86-64_unix.o"
-                blake3_x86_simd="${blake3_x86_simd}AVX2/"
-            else
-                AC_DEFINE([BLAKE3_NO_AVX2], [1], [Disable BLAKE3 AVX2 support.])
-            fi
-
-            AC_CACHE_CHECK([whether the assembler supports BLAKE3 AVX512 sources], [mp_cv_blake3_avx512_asm], [
-                rm -f conftest*
-                if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/src/blake3_avx512_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
-                    mp_cv_blake3_avx512_asm=yes
-                else
-                    mp_cv_blake3_avx512_asm=no
-                fi
-                rm -f conftest*
-            ])
-            if test "x$mp_cv_blake3_avx512_asm" = "xyes"; then
-                BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_avx512_x86-64_unix.o"
-                blake3_x86_simd="${blake3_x86_simd}AVX512"
-            else
-                AC_DEFINE([BLAKE3_NO_AVX512], [1], [Disable BLAKE3 AVX512 support.])
-            fi
-
-            AC_MSG_CHECKING([for BLAKE3 SIMD support])
-            if test -n "$blake3_x86_simd"; then
-                blake3_x86_simd=`echo "$blake3_x86_simd" | sed 's:/$::'`
-                AC_MSG_RESULT([x86-64 assembly (${blake3_x86_simd})])
-            else
-                AC_MSG_RESULT([portable C (no supported x86-64 assembly)])
-            fi
-        fi
-        ;;
-    aarch64|arm64)
-        AC_MSG_CHECKING([for BLAKE3 SIMD support])
-        if test "x$enable_blake3_simd" = "xno"; then
-            AC_DEFINE([BLAKE3_USE_NEON], [0], [Disable BLAKE3 NEON support.])
-            AC_MSG_RESULT([portable C (SIMD disabled)])
-        else
-            BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_neon.o"
-            AC_MSG_RESULT([ARM NEON])
-        fi
-        ;;
-    *)
-        AC_DEFINE([BLAKE3_NO_SSE2], [1], [Disable BLAKE3 SSE2 support.])
-        AC_DEFINE([BLAKE3_NO_SSE41], [1], [Disable BLAKE3 SSE41 support.])
-        AC_DEFINE([BLAKE3_NO_AVX2], [1], [Disable BLAKE3 AVX2 support.])
-        AC_DEFINE([BLAKE3_NO_AVX512], [1], [Disable BLAKE3 AVX512 support.])
-        AC_MSG_CHECKING([for BLAKE3 SIMD support])
-        AC_MSG_RESULT([portable C])
-        ;;
+blake3_archs=
+case "$host_os" in
+darwin*)
+    blake3_archs=`printf '%s\n' "$CC $CFLAGS $CPPFLAGS" | awk '{
+        for (i = 1; i < NF; i++) {
+            if ($i == "-arch" && !seen[[$(i+1)]]++) {
+                printf "%s%s", separator, $(i+1)
+                separator = " "
+            }
+        }
+    }'`
+    ;;
 esac
+if test -z "$blake3_archs"; then
+    blake3_archs=$host_cpu
+fi
+blake3_x86_64=no
+blake3_neon=no
+if test "x$enable_blake3_simd" != "xno"; then
+    for blake3_arch in $blake3_archs; do
+        case "$blake3_arch" in
+            x86_64|x86_64h) blake3_x86_64=yes ;;
+            aarch64|arm64) blake3_neon=yes ;;
+        esac
+    done
+fi
+blake3_simd=
+
+blake3_x86_simd=
+if test "x$blake3_x86_64" = "xyes"; then
+    AC_CACHE_CHECK([whether the assembler supports BLAKE3 SSE2 sources], [mp_cv_blake3_sse2_asm], [
+        rm -f conftest.o
+        if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/arch/blake3_sse2_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
+            mp_cv_blake3_sse2_asm=yes
+        else
+            mp_cv_blake3_sse2_asm=no
+        fi
+        rm -f conftest.o
+    ])
+    if test "x$mp_cv_blake3_sse2_asm" = "xyes"; then
+        BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_sse2_x86-64_unix.o"
+        blake3_x86_simd="${blake3_x86_simd}SSE2/"
+    else
+        AC_DEFINE([BLAKE3_NO_SSE2], [1], [Disable BLAKE3 SSE2 support.])
+    fi
+
+    AC_CACHE_CHECK([whether the assembler supports BLAKE3 SSE4.1 sources], [mp_cv_blake3_sse41_asm], [
+        rm -f conftest.o
+        if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/arch/blake3_sse41_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
+            mp_cv_blake3_sse41_asm=yes
+        else
+            mp_cv_blake3_sse41_asm=no
+        fi
+        rm -f conftest.o
+    ])
+    if test "x$mp_cv_blake3_sse41_asm" = "xyes"; then
+        BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_sse41_x86-64_unix.o"
+        blake3_x86_simd="${blake3_x86_simd}SSE41/"
+    else
+        AC_DEFINE([BLAKE3_NO_SSE41], [1], [Disable BLAKE3 SSE41 support.])
+    fi
+
+    AC_CACHE_CHECK([whether the assembler supports BLAKE3 AVX2 sources], [mp_cv_blake3_avx2_asm], [
+        rm -f conftest.o
+        if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/arch/blake3_avx2_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
+            mp_cv_blake3_avx2_asm=yes
+        else
+            mp_cv_blake3_avx2_asm=no
+        fi
+        rm -f conftest.o
+    ])
+    if test "x$mp_cv_blake3_avx2_asm" = "xyes"; then
+        BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_avx2_x86-64_unix.o"
+        blake3_x86_simd="${blake3_x86_simd}AVX2/"
+    else
+        AC_DEFINE([BLAKE3_NO_AVX2], [1], [Disable BLAKE3 AVX2 support.])
+    fi
+
+    AC_CACHE_CHECK([whether the assembler supports BLAKE3 AVX512 sources], [mp_cv_blake3_avx512_asm], [
+        rm -f conftest.o
+        if ${CC} -c ${CPPFLAGS} ${CFLAGS} "${srcdir}/src/pextlib1.0/blake3/arch/blake3_avx512_x86-64_unix.S" -o conftest.o >/dev/null 2>&1; then
+            mp_cv_blake3_avx512_asm=yes
+        else
+            mp_cv_blake3_avx512_asm=no
+        fi
+        rm -f conftest.o
+    ])
+    if test "x$mp_cv_blake3_avx512_asm" = "xyes"; then
+        BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_avx512_x86-64_unix.o"
+        blake3_x86_simd="${blake3_x86_simd}AVX512"
+    else
+        AC_DEFINE([BLAKE3_NO_AVX512], [1], [Disable BLAKE3 AVX512 support.])
+    fi
+
+    if test -n "$blake3_x86_simd"; then
+        blake3_x86_simd=`echo "$blake3_x86_simd" | sed 's:/$::'`
+        blake3_simd="x86-64 assembly (${blake3_x86_simd})"
+    fi
+else
+    AC_DEFINE([BLAKE3_NO_SSE2], [1], [Disable BLAKE3 SSE2 support.])
+    AC_DEFINE([BLAKE3_NO_SSE41], [1], [Disable BLAKE3 SSE41 support.])
+    AC_DEFINE([BLAKE3_NO_AVX2], [1], [Disable BLAKE3 AVX2 support.])
+    AC_DEFINE([BLAKE3_NO_AVX512], [1], [Disable BLAKE3 AVX512 support.])
+fi
+
+if test "x$blake3_neon" = "xyes"; then
+    BLAKE3_OBJS="$BLAKE3_OBJS blake3/blake3_neon.o"
+    blake3_simd="${blake3_simd:+$blake3_simd, }ARM NEON"
+else
+    AC_DEFINE([BLAKE3_USE_NEON], [0], [Disable BLAKE3 NEON support.])
+fi
+
+AC_MSG_CHECKING([for BLAKE3 SIMD support])
+if test -n "$blake3_simd"; then
+    AC_MSG_RESULT([$blake3_simd])
+elif test "x$enable_blake3_simd" = "xno"; then
+    AC_MSG_RESULT([portable C (SIMD disabled)])
+else
+    AC_MSG_RESULT([portable C])
+fi
 AC_SUBST(BLAKE3_OBJS)
 
 # Check for readline
