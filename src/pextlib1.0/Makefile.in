@@ -97,6 +97,7 @@ blake3/blake3_avx512_x86-64_unix.o: $(srcdir)/blake3/arch/blake3_avx512_x86-64_u
 	${CC} -c $(BLAKE3_CFLAGS) $< -o $@
 
 $(filter blake3/%.o,$(OBJS)) blake3cmd.o: ../config.h
+$(filter blake3/%.o,$(OBJS)): $(srcdir)/blake3/arch/blake3_arch.h
 blake3/blake3.o blake3/blake3_dispatch.o blake3/blake3_portable.o blake3/blake3_neon.o: \
 	$(srcdir)/blake3/src/blake3_impl.h $(srcdir)/blake3/src/blake3.h
 blake3cmd.o: $(srcdir)/blake3/src/blake3.h
