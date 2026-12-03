@@ -3,7 +3,7 @@ BLAKE3 C Implementation - Vendored Copy
 
 Version
 -------
-1.8.4 (git commit b97a24f)
+1.8.9 (git commit 3d2992d)
 
 Source
 ------
