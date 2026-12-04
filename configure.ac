@@ -512,7 +512,7 @@ fi
 AC_SUBST(CLONEBIN_PATH)
 
 ## Tcl package
-MP_CONFIG_SUBDIR([vendor/tcl/unix], [--prefix=${macports_libexec_dir} --disable-corefoundation])
+MP_CONFIG_SUBDIR([vendor/tcl/unix], [--prefix=${macports_libexec_dir} --disable-corefoundation --disable-zipfs])
 VENDOR_TCL_SUBDIR=tcl/unix
 VENDOR_TCL_INSTALL="install-binaries install-headers install-libraries install-msgs install-packages"
 AC_SUBST(VENDOR_TCL_SUBDIR)
