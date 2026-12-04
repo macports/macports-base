@@ -61,7 +61,7 @@ algo##End(ctxtype *ctx, char *buf)						\
 #define CHECKSUMFile(algo, ctxtype)						\
 static char *algo##File(const char *filename, char *buf)		\
 {														\
-    unsigned char buffer[BUFSIZ];						\
+    unsigned char buffer[16*1024];						\
     ctxtype ctx;										\
     int f,i,j;											\
 														\

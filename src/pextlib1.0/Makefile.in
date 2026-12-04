@@ -102,6 +102,11 @@ blake3/blake3.o blake3/blake3_dispatch.o blake3/blake3_portable.o blake3/blake3_
 	$(srcdir)/blake3/src/blake3_impl.h $(srcdir)/blake3/src/blake3.h
 blake3cmd.o: $(srcdir)/blake3/src/blake3.h
 
+md5cmd.o: md_wrappers.h
+rmd160cmd.o: md_wrappers.h
+sha1cmd.o: md_wrappers.h
+sha256cmd.o: md_wrappers.h
+
 # tracelib.o has an additional dependency
 tracelib.o: ../darwintracelib1.0/sandbox_actions.h
 
