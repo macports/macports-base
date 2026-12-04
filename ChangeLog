@@ -3,9 +3,6 @@
 ###
 
 Release 2.13.0 (unreleased)
-    - Recognize libraries in the DriverKit shared cache during rev-upgrade.
-      (i0ntempest in 263974b)
-
     - Added a --purge option for 'port clean' that quickly and
       unconditionally deletes all files of the chosen type(s).
       (jmr in 22e1abd)
@@ -36,11 +33,17 @@ Release 2.13.0 (unreleased)
       improve performance in memory constrained environments.
       (#73571, jmr in 7bafac2)
 
+    - Recognize libraries in the DriverKit shared cache during rev-upgrade.
+      (i0ntempest in 263974b)
+
     - Update the bundled copy of Tcl to version 9.0.4.
       (jmr in d875700, 49767c8)
 
     - Fix trace mode on arm64 for macOS > 14.
       (#66358, cal in aacd364)
+
+    - Fix incorrect behaviour for 'port upgrade' when using -b, -p and
+      --force together. (#74668, jmr in 1d0a088)
 
 Release 2.12.7 (2026-10-13 by jmr)
     - Fixed error verifying signatures when multiple archive sites are
