@@ -123,60 +123,6 @@ proc parse_checksums {checksums_str} {
     return $result
 }
 
-# calc_md5
-#
-# Calculate the md5 checksum for the given file.
-# Return the checksum.
-#
-proc calc_md5 {file} {
-    return [md5 file $file]
-}
-
-# calc_sha1
-#
-# Calculate the sha1 checksum for the given file.
-# Return the checksum.
-#
-proc calc_sha1 {file} {
-    return [sha1 file $file]
-}
-
-# calc_rmd160
-#
-# Calculate the rmd160 checksum for the given file.
-# Return the checksum.
-#
-proc calc_rmd160 {file} {
-    return [rmd160 file $file]
-}
-
-# calc_sha256
-#
-# Calculate the sha256 checksum for the given file.
-# Return the checksum.
-#
-proc calc_sha256 {file} {
-    return [sha256 file $file]
-}
-
-# calc_blake3
-#
-# Calculate the blake3 checksum for the given file.
-# Return the checksum.
-#
-proc calc_blake3 {file} {
-    return [blake3 file $file]
-}
-
-# calc_size
-#
-# Get the size of the given file.
-# Return the size.
-#
-proc calc_size {file} {
-    return [file size $file]
-}
-
 # checksum_start
 #
 # Target prerun procedure; simply prints a message about what we're doing.
