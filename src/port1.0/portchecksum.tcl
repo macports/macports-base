@@ -32,3 +32,29 @@ options checksums checksum.skip
 # Defaults
 default checksums {}
 default checksum.skip false
+
+# Checksum helpers for Portfiles; defined here, not in portchecksum_run, so
+# they work in runs that never load it, such as activate-only.
+proc portchecksum::calc_md5 {file} {
+    return [md5 file $file]
+}
+
+proc portchecksum::calc_sha1 {file} {
+    return [sha1 file $file]
+}
+
+proc portchecksum::calc_rmd160 {file} {
+    return [rmd160 file $file]
+}
+
+proc portchecksum::calc_sha256 {file} {
+    return [sha256 file $file]
+}
+
+proc portchecksum::calc_blake3 {file} {
+    return [blake3 file $file]
+}
+
+proc portchecksum::calc_size {file} {
+    return [file size $file]
+}

@@ -44,6 +44,25 @@ test mportinfo {
 } -result "Mport info successful."
 
 
+test mportopen_checksum_helpers {
+    The checksum helpers are callable from an opened Portfile without
+    loading the checksum target, as when a post-activate hook is run
+    from the stored Portfile of an installed port.
+} -setup {
+    set mport [mportopen file://${pwd}]
+    set workername [ditem_key $mport workername]
+    set testfile [makeFile test.file checksum-helper-file]
+} -body {
+    if {![catch {$workername eval {package present portchecksum_run}}]} {
+        return "FAIL: portchecksum_run loaded by mportopen"
+    }
+    $workername eval [list portchecksum::calc_rmd160 $testfile]
+} -cleanup {
+    mportclose $mport
+    removeFile checksum-helper-file
+} -result 5aee5d12fe536e2e288e9f1daafd84f1bc17c3e6
+
+
 test worker_init {
     Worker init unit test.
 } -setup {
