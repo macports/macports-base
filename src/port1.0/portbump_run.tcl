@@ -34,34 +34,93 @@ namespace eval portbump {
 
 # replace_checksums
 #
-# Replace old checksum hash values with new ones in a list of lines.
-# Returns a list of two elements: the modified lines and a list of
-# line indices where replacements were made.
+# Replace old checksum values with new ones in a list of lines.
+# Returns a list of four elements: the modified lines, a sorted list
+# of line indices where replacements were made, a list of
+# {type old_sum} pairs that were left alone because they were
+# ambiguous (see below), and a list of {type old_sum} pairs that
+# needed a change but were not found.
 #
-# Checksum values (hex hashes and integer sizes) are matched as whole
-# words using \y word-boundary anchors (Tcl ARE syntax), so a size
-# like 123 cannot accidentally match inside a larger value such as
-# 12345. All checksum values are alphanumeric ([0-9a-f]+ or [0-9]+)
-# and contain no regex metacharacters, so they are safe to interpolate
-# directly into the pattern.
+# Hash values (every type except size) are unique enough to be
+# replaced as whole words anywhere in the Portfile, which also covers
+# hashes that are not written right after their type keyword, e.g. in
+# cargo.crates entries or in a variable ("set h <hash>" ... "sha256 $h").
+#
+# Sizes are short numbers that can easily occur elsewhere (e.g.
+# "version 3"), so a size is only replaced where it directly follows
+# the size keyword ("size 3"), separated by whitespace and/or
+# backslash-newline continuations, and only as a whole word, so a
+# size like 123 cannot match inside 12345.
+#
+# All replacements are made in a single pass over the Portfile, so a
+# newly written value is never itself replaced again (e.g. size
+# 100->200 and 200->300 for two different distfiles).
+#
+# If the same old value of a type is shared by several distfiles that
+# need different new values (or that need a change for one distfile
+# and not for another), there is no reliable way to tell which
+# occurrence belongs to which distfile, so that value is not changed
+# and is reported back to the caller instead.
 #
 #   lines          - list of Portfile lines
 #   both_checksums - list of {type old_sum new_sum} triples
 proc replace_checksums {lines both_checksums} {
-    set checksum_lines [list]
+    set replacements [dict create]
+    set ambiguous [list]
     foreach {type sum calculated_sum} $both_checksums {
-        if {$sum eq $calculated_sum} {
-            continue
-        }
-        for {set i 0} {$i < [llength $lines]} {incr i} {
-            set line [lindex $lines $i]
-            if {[regsub -all "\\y${sum}\\y" $line $calculated_sum new_line]} {
-                lset lines $i $new_line
-                lappend checksum_lines $i
-            }
+        set key [list $type $sum]
+        if {![dict exists $replacements $key]} {
+            dict set replacements $key $calculated_sum
+        } elseif {[dict get $replacements $key] ne $calculated_sum
+                  && $key ni $ambiguous} {
+            lappend ambiguous $key
         }
     }
-    return [list $lines $checksum_lines]
+    foreach key $ambiguous {
+        dict unset replacements $key
+    }
+    set replacements [dict filter $replacements script {key calculated_sum} {
+        expr {[lindex $key 1] ne $calculated_sum}
+    }]
+
+    set checksum_lines [list]
+    set unmatched [dict keys $replacements]
+    if {[dict size $replacements] > 0} {
+        # Group 1 is a value following the size keyword, group 2 (if
+        # any hash changes) one of the old hashes.
+        set re {(?:^|[\s\{"])size(?:[ \t]|\\\n)+(\w+)\M}
+        set hashes [dict create]
+        dict for {key calculated_sum} $replacements {
+            lassign $key type sum
+            if {$type ne "size"} {
+                dict set hashes $sum $key
+            }
+        }
+        set stride 2
+        if {[dict size $hashes] > 0} {
+            append re "|\\m([join [lmap sum [dict keys $hashes] {regsub -all {\W} $sum {\\&}}] |])\\M"
+            set stride 3
+        }
+        set content [join $lines \n]
+        set matches [regexp -all -inline -indices -- $re $content]
+        # Replace from the end so earlier match indices stay valid.
+        for {set m [expr {[llength $matches] - $stride}]} {$m >= 0} {incr m -$stride} {
+            lassign [lindex $matches $m+1] sum_start sum_end
+            if {$sum_start >= 0} {
+                set key [list size [string range $content $sum_start $sum_end]]
+            } else {
+                lassign [lindex $matches $m+2] sum_start sum_end
+                set key [dict get $hashes [string range $content $sum_start $sum_end]]
+            }
+            if {[dict exists $replacements $key]} {
+                set content [string replace $content $sum_start $sum_end [dict get $replacements $key]]
+                lappend checksum_lines [regexp -all \n [string range $content 0 $sum_start]]
+                set unmatched [lsearch -all -inline -exact -not $unmatched $key]
+            }
+        }
+        set lines [split $content \n]
+    }
+    return [list $lines [lsort -integer -unique $checksum_lines] $ambiguous $unmatched]
 }
 
 # find_revision_line
@@ -293,9 +352,17 @@ proc bump_main {args} {
             # Get Portfile attributes
             set attributes [file attributes $portfile]
 
-            lassign [replace_checksums $lines $both_checksums] lines checksum_lines
+            lassign [replace_checksums $lines $both_checksums] lines checksum_lines ambiguous unmatched
             foreach cl $checksum_lines {
                 ui_debug "Replaced checksum on line [expr {$cl + 1}]"
+            }
+            foreach pair $ambiguous {
+                lassign $pair type sum
+                ui_warn "Not bumping $type $sum: it is shared by distfiles that need different new values; please update it manually"
+            }
+            foreach pair $unmatched {
+                lassign $pair type sum
+                ui_warn "Not bumping $type $sum: it was not found in the Portfile; please update it manually"
             }
 
             if {[llength $checksum_lines] > 0} {
@@ -360,8 +427,12 @@ proc bump_main {args} {
                 # Restore Portfile attributes
                 file attributes $portfile {*}$attributes
 
-                ui_msg "Checksums successfully bumped. Suggested commit message:"
-                ui_msg [format "%-8s%s: update to %s" "" ${subport} $version]
+                if {[llength $ambiguous] > 0 || [llength $unmatched] > 0} {
+                    ui_warn "Not all checksums could be bumped; please check $portfile"
+                } else {
+                    ui_msg "Checksums successfully bumped. Suggested commit message:"
+                    ui_msg [format "%-8s%s: update to %s" "" ${subport} $version]
+                }
             }
         }
 
