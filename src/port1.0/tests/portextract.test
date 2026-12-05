@@ -1,0 +1,160 @@
+# -*- coding: utf-8; mode: tcl; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- vim:fenc=utf-8:ft=tcl:et:sw=4:ts=4:sts=4
+
+package require tcltest 2
+namespace import tcltest::*
+
+set pwd [file dirname [file normalize $argv0]]
+
+source ../port_test_autoconf.tcl
+source $macports::autoconf::top_srcdir/src/macports1.0/tests/test_setup.tcl
+
+# Small archives used as distfiles.
+# tar archive containing tarz/hello.txt, compressed with compress(1)
+set fixtures(tar.Z) {H52QdMLI0fMCgMGDCBMqXMiwocOHECMihEERxo0aNQBU3KhxI8WOHjmG9NjRxg0ZGUFklMiypcuXMOvMCSinI8ybOHPq3Mmzp8+fEGkSRFOGDZs3LujgoQO0qc+NNmjQACkyJNWQNq5ahREDRg0bKWE4HUsWoUyaNsuqXcu2rVufRI2+UfC2rt27ePPq3cu3r9+/gAMLHky4sOHDiBMrXsy4sePHkCNLnky5suXLmDNr3sy5s+fPoEOLHk26tOnTqFOrXs26tevXsGPLnk27tu3buHPr3s27t+/fwIMLH068uPHjyJMrX868ufPn0KNLn069uvXr2IkD}
+# zip archive containing zipdir/a.txt
+set fixtures(zip) {UEsDBAoAAAAAAAAAIQAAAAAAAAAAAAAAAAAHAAAAemlwZGlyL1BLAwQKAAAAAAAAACEAo/8qrQQAAAAEAAAADAAAAHppcGRpci9hLnR4dHppcApQSwECHgMKAAAAAAAAACEAAAAAAAAAAAAAAAAABwAAAAAAAAAAABAA7UEAAAAAemlwZGlyL1BLAQIeAwoAAAAAAAAAIQCj/yqtBAAAAAQAAAAMAAAAAAAAAAEAAACkgSUAAAB6aXBkaXIvYS50eHRQSwUGAAAAAAIAAgBvAAAAUwAAAAAA}
+# gzipped tar archive containing gzdir/b.txt
+set fixtures(tar.gz) {H4sIAAAAAAACA+3RMQrCQBBA0ak9RU6gK26y51GEYBtXEE/vkk4RuwTE95oZppnij4/zZdrFolJT+n6ezfv8sJc05Oj6WMHtWo9Texn/aZz7n7b1XhftP+T8pf/htf++XUp0Sf8V+m8CAAAAAAAAAAD4TU/nXpxJACgAAA==}
+
+# Create a port named $name in its own directory, with the given
+# Portfile lines and distfiles (a dict of file name and contents) in
+# its files directory, and open it.
+proc extract_test_open {name portfile_lines distfiles} {
+    global pwd
+    set portdir $pwd/extract_test/$name
+    file mkdir $portdir/files
+    set fd [open $portdir/Portfile w]
+    puts $fd "PortSystem 1.0
+name                $name
+version             1.0
+categories          sysutils
+platforms           any
+license             BSD
+maintainers         nomaintainer
+supported_archs     noarch
+description         Extract test
+long_description    Extract test
+homepage            https://www.macports.org/
+master_sites        https://distfiles.macports.org/
+$portfile_lines"
+    close $fd
+    dict for {distfile contents} $distfiles {
+        set fd [open $portdir/files/$distfile wb]
+        puts -nonewline $fd $contents
+        close $fd
+    }
+    return [mportopen file://$portdir]
+}
+
+# Run the main part of the extract phase in the given port.
+proc extract_test_run {mport} {
+    set workername [ditem_key $mport workername]
+    $workername eval {
+        package require portextract_run
+        file mkdir ${extract.dir}
+        portextract::extract_main
+    }
+}
+
+proc extract_test_cleanup {mport} {
+    global pwd
+    set workpath [[ditem_key $mport workername] eval {set workpath}]
+    mportclose $mport
+    file delete -force $workpath $pwd/extract_test
+}
+
+test extract_tar_Z {
+    A .tar.Z extract.suffix uses the gzip method, which handles
+    compress(1) format, as was always done before.
+} -setup {
+    set mport [extract_test_open extract_tar_Z {
+extract.suffix      .tar.Z
+} [dict create extract_tar_Z-1.0.tar.Z [binary decode base64 $fixtures(tar.Z)]]]
+    set workername [ditem_key $mport workername]
+} -body {
+    set res [list [$workername eval {dict keys $portextract::methods_used}] \
+                  [file tail [lindex [$workername eval {set extract.cmd}] 0]]]
+    extract_test_run $mport
+    lappend res [file exists [$workername eval {set workpath}]/tarz/hello.txt]
+} -cleanup {
+    extract_test_cleanup $mport
+} -result {gzip gzip 1}
+
+test extract_tar_Z_mixed {
+    A .tar.Z distfile uses the gzip method even when a use_* option
+    selects a different main method.
+} -setup {
+    set mport [extract_test_open extract_tar_Z_mixed {
+use_bzip2           yes
+distfiles           ${distname}.tar.Z
+} [dict create extract_tar_Z_mixed-1.0.tar.Z [binary decode base64 $fixtures(tar.Z)]]]
+    set workername [ditem_key $mport workername]
+} -body {
+    set res [list [$workername eval {dict keys $portextract::methods_used}] \
+                  [$workername eval {portextract::get_main_method}]]
+    extract_test_run $mport
+    lappend res [file exists [$workername eval {set workpath}]/tarz/hello.txt]
+} -cleanup {
+    extract_test_cleanup $mport
+} -result {gzip bzip2 1}
+
+test extract_unknown_suffix_explicit_cmd {
+    A distfile with an unrecognised suffix is extracted with the extract
+    command set by the Portfile, not a guessed method.
+} -setup {
+    set mport [extract_test_open extract_unknown_suffix_explicit_cmd {
+distfiles           payload.txt
+extract.cmd         cp
+extract.pre_args
+extract.post_args   .
+} [dict create payload.txt "payload\n"]]
+    set workername [ditem_key $mport workername]
+} -body {
+    set res [list [$workername eval {dict keys $portextract::methods_used}] \
+                  [$workername eval {set extract.cmd}]]
+    extract_test_run $mport
+    lappend res [file exists [$workername eval {set workpath}]/payload.txt]
+} -cleanup {
+    extract_test_cleanup $mport
+} -result {gzip cp 1}
+
+test extract_use_zip_custom_suffix {
+    use_zip with an unrecognised extract.suffix still uses unzip and
+    adds the unzip dependency.
+} -setup {
+    set mport [extract_test_open extract_use_zip_custom_suffix {
+use_zip             yes
+extract.suffix      .nupkg
+} [dict create extract_use_zip_custom_suffix-1.0.nupkg [binary decode base64 $fixtures(zip)]]]
+    set workername [ditem_key $mport workername]
+} -body {
+    set res [list [$workername eval {dict keys $portextract::methods_used}] \
+                  [expr {"bin:unzip:unzip" in [$workername eval {set depends_extract}]}] \
+                  [file tail [lindex [$workername eval {set extract.cmd}] 0]]]
+    extract_test_run $mport
+    lappend res [file exists [$workername eval {set workpath}]/zipdir/a.txt]
+} -cleanup {
+    extract_test_cleanup $mport
+} -result {zip 1 unzip 1}
+
+test extract_mixed_gzip_zip {
+    Distfiles of different recognised types are each extracted with the
+    appropriate method.
+} -setup {
+    set mport [extract_test_open extract_mixed_gzip_zip {
+distfiles           ${distname}.tar.gz other.zip
+} [dict create extract_mixed_gzip_zip-1.0.tar.gz [binary decode base64 $fixtures(tar.gz)] \
+               other.zip [binary decode base64 $fixtures(zip)]]]
+    set workername [ditem_key $mport workername]
+} -body {
+    set res [list [lsort [$workername eval {dict keys $portextract::methods_used}]] \
+                  [expr {"bin:unzip:unzip" in [$workername eval {set depends_extract}]}]]
+    extract_test_run $mport
+    set workpath [$workername eval {set workpath}]
+    lappend res [file exists $workpath/gzdir/b.txt] [file exists $workpath/zipdir/a.txt]
+} -cleanup {
+    extract_test_cleanup $mport
+} -result {{gzip zip} 1 1 1}
+
+
+cleanupTests

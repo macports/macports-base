@@ -1019,7 +1019,9 @@ namespace eval portlib {
         proc method_for_suffix {filename} {
             switch -glob -nocase -- $filename {
                 *.tgz -
-                *.tar.gz {
+                *.tar.gz -
+                *.tar.Z {
+                    # gzip -d also handles compress(1) format
                     return gzip
                 }
                 *.tbz -

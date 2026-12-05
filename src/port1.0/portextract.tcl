@@ -55,9 +55,9 @@ default extract.asroot no
 default extract.only {[portextract::disttagclean $distfiles]}
 
 default extract.dir {${workpath}}
-default extract.cmd {[portextract::get_extract_cmd [portextract::method_for_suffix ${extract.suffix}]]}
-default extract.pre_args {[portextract::get_extract_pre_args [portextract::method_for_suffix ${extract.suffix}]]}
-default extract.post_args {[portextract::get_extract_post_args [portextract::method_for_suffix ${extract.suffix}]]}
+default extract.cmd {[portextract::get_extract_cmd [portextract::get_main_method]]}
+default extract.pre_args {[portextract::get_extract_pre_args [portextract::get_main_method]]}
+default extract.post_args {[portextract::get_extract_post_args [portextract::get_main_method]]}
 default extract.suffix .tar.gz
 default extract.methods {}
 default extract.mkdir no
@@ -68,6 +68,42 @@ foreach _extract_use_option ${portextract::all_use_options} {
     option_proc ${_extract_use_option} portextract::set_extract_type
 }
 unset _extract_use_option
+
+# The method used for extract.suffix, i.e. the one that the extract.cmd,
+# extract.pre_args and extract.post_args options apply to. If the suffix
+# is not recognised, fall back to the method selected by the use_*
+# options, or gzip if none is set, as was always done before the suffix
+# was used to select the method.
+proc portextract::get_main_method {} {
+    global extract.suffix
+    set method [method_for_suffix ${extract.suffix}]
+    if {$method ne {}} {
+        return $method
+    }
+    variable all_use_options
+    global {*}$all_use_options
+    foreach opt $all_use_options {
+        if {[tbool $opt]} {
+            # method names are the use_* option names without "use_"
+            return [string range $opt 4 end]
+        }
+    }
+    return gzip
+}
+
+# The method to use for a given distfile. A distfile whose suffix is not
+# recognised uses the main method, so the extract.* options apply to it.
+proc portextract::method_for_distfile {distfile main_method} {
+    global extract.methods
+    if {[dict exists ${extract.methods} $distfile]} {
+        return [dict get ${extract.methods} $distfile]
+    }
+    set method [method_for_suffix $distfile]
+    if {$method eq {}} {
+        return $main_method
+    }
+    return $method
+}
 
 proc portextract::get_extract_post_args {method} {
     switch $method {
@@ -130,15 +166,12 @@ proc portextract::find_methods {} {
     if {[info exists methods_used]} {
         return
     }
-    global extract.only extract.methods
+    global extract.only
     set methods_used [dict create]
+    set main_method [get_main_method]
     # record a deduplicated set of extract methods used
     foreach distfile ${extract.only} {
-        if {[dict exists ${extract.methods} $distfile]} {
-            dict set methods_used [dict get ${extract.methods} $distfile] 1
-        } else {
-            dict set methods_used [method_for_suffix $distfile] 1
-        }
+        dict set methods_used [method_for_distfile $distfile $main_method] 1
     }
 }
 port::register_callback portextract::find_methods
