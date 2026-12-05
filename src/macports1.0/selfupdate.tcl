@@ -413,6 +413,64 @@ proc selfupdate::verify_signature_legacy {path signature_path} {
 }
 
 ##
+# Remove SDK options naming a missing SDK from saved configure arguments.
+#
+# The configure arguments saved by an installer name the SDK of the
+# machine that built it (e.g. -isysroot .../MacOSX14.sdk), which may not
+# exist here. In each *FLAGS assignment, drop -isysroot and
+# -Wl,-syslibroot options whose SDK does not exist, so the SDKROOT chosen
+# for this host (or the compiler's default) applies. Options naming an
+# existing SDK and all other flags, such as -arch, are kept.
+#
+# @param configure_args List of configure arguments.
+# @param exists Command prefix called with an SDK path, returning whether
+#               it exists.
+# @return The configure arguments without options naming a missing SDK.
+proc selfupdate::remove_missing_sdk_flags {configure_args {exists {file exists}}} {
+    set result [list]
+    foreach arg $configure_args {
+        if {![regexp {^([A-Za-z_][A-Za-z0-9_]*FLAGS)=(.*)$} $arg -> var value]} {
+            lappend result $arg
+            continue
+        }
+        set words [regexp -all -inline {\S+} $value]
+        set flags [list]
+        set changed 0
+        for {set i 0} {$i < [llength $words]} {incr i} {
+            set word [lindex $words $i]
+            set next [lindex $words $i+1]
+            if {$word eq "-isysroot" && $next ne {}} {
+                # option and SDK path as separate words
+                incr i
+                if {[{*}$exists $next]} {
+                    lappend flags $word $next
+                } else {
+                    set changed 1
+                }
+            } elseif {[regexp {^-isysroot(.+)$} $word -> sdk]
+                      && ![{*}$exists $sdk]} {
+                set changed 1
+            } elseif {[regexp {^-Wl,-syslibroot,([^,]+)(,.*)?$} $word -> sdk rest]
+                      && ![{*}$exists $sdk]} {
+                # keep any further linker options in the same argument
+                set changed 1
+                if {$rest ne {}} {
+                    lappend flags -Wl${rest}
+                }
+            } else {
+                lappend flags $word
+            }
+        }
+        if {$changed} {
+            lappend result "${var}=[join $flags]"
+        } else {
+            lappend result $arg
+        }
+    }
+    return $result
+}
+
+##
 # Install a new MacPorts version from the given \a source code path.
 #
 # @param source Path to the source code to be installed.
@@ -490,6 +548,10 @@ proc selfupdate::install {source} {
             lpop configure_args $idx
         }
     }
+
+    # Saved flags may name the SDK the installer was built with, which
+    # need not exist here; drop those so the SDKROOT chosen below applies.
+    set configure_args [remove_missing_sdk_flags $configure_args]
 
     set configure_args_string [join [lmap arg $configure_args {macports::shellescape $arg}]]
 

@@ -1,0 +1,86 @@
+# -*- coding: utf-8; mode: tcl; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- vim:fenc=utf-8:ft=tcl:et:sw=4:ts=4:sts=4
+
+package require tcltest 2
+namespace import tcltest::*
+
+source ../macports_test_autoconf.tcl
+package require macports 1.0
+package require selfupdate 1.0
+
+set old_sdk /Library/Developer/CommandLineTools/SDKs/MacOSX14.sdk
+set new_sdk /Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
+
+# SDK existence checks for a host that has only $new_sdk, or both SDKs
+proc only_new_sdk {path} {
+    global new_sdk
+    return [expr {$path eq $new_sdk}]
+}
+proc both_sdks {path} {
+    global old_sdk new_sdk
+    return [expr {$path in [list $old_sdk $new_sdk]}]
+}
+
+# configure_args in the form saved by the 2.13.0-beta1 Sonoma installer
+set installer_args [list \
+    --prefix=/opt/local \
+    --enable-readline \
+    "SHLIB_LDFLAGS=-arch arm64 -arch x86_64" \
+    CC=/usr/bin/clang \
+    "CFLAGS=-pipe -Os -arch arm64 -arch x86_64 -isysroot${old_sdk}" \
+    LDFLAGS=-Wl,-syslibroot,${old_sdk} \
+    CPPFLAGS=-isysroot${old_sdk}]
+
+test remove_missing_sdk_flags_installer {
+    Saved installer SDK flags naming a missing SDK are removed, other flags kept
+} -body {
+    selfupdate::remove_missing_sdk_flags $installer_args only_new_sdk
+} -result [list \
+    --prefix=/opt/local \
+    --enable-readline \
+    "SHLIB_LDFLAGS=-arch arm64 -arch x86_64" \
+    CC=/usr/bin/clang \
+    "CFLAGS=-pipe -Os -arch arm64 -arch x86_64" \
+    LDFLAGS= \
+    CPPFLAGS=]
+
+test remove_missing_sdk_flags_existing {
+    SDK flags naming an existing SDK are kept
+} -body {
+    expr {[selfupdate::remove_missing_sdk_flags $installer_args both_sdks] eq $installer_args}
+} -result 1
+
+test remove_missing_sdk_flags_forms {
+    Separate -isysroot path, and further linker options after -syslibroot
+} -body {
+    selfupdate::remove_missing_sdk_flags [list \
+        "CFLAGS=-isysroot ${old_sdk} -mmacosx-version-min=11.0" \
+        "CXXFLAGS=-isysroot ${new_sdk} -O2" \
+        "LDFLAGS=-Wl,-syslibroot,${old_sdk},-dead_strip -arch arm64" \
+        "OBJCFLAGS=-Wl,-syslibroot,${new_sdk},-dead_strip"] only_new_sdk
+} -result [list \
+    "CFLAGS=-mmacosx-version-min=11.0" \
+    "CXXFLAGS=-isysroot ${new_sdk} -O2" \
+    "LDFLAGS=-Wl,-dead_strip -arch arm64" \
+    "OBJCFLAGS=-Wl,-syslibroot,${new_sdk},-dead_strip"]
+
+test remove_missing_sdk_flags_default_check {
+    By default, the SDK path is checked with file exists
+} -body {
+    set existing [file dirname [file normalize [info script]]]
+    set missing ${existing}/no-such-dir/MacOSX14.sdk
+    selfupdate::remove_missing_sdk_flags [list \
+        "CFLAGS=-isysroot${existing} -isysroot${missing} -Os"]
+} -result [list "CFLAGS=-isysroot[file dirname [file normalize [info script]]] -Os"]
+
+test remove_missing_sdk_flags_untouched {
+    Arguments without SDK options are passed through unchanged
+} -body {
+    set saved_args [list \
+        --prefix=/opt/local \
+        "--with-applications-dir=/Applications/My Apps" \
+        "CFLAGS=-pipe  -Os -arch arm64" \
+        FOO=-isysroot${old_sdk}]
+    expr {[selfupdate::remove_missing_sdk_flags $saved_args only_new_sdk] eq $saved_args}
+} -result 1
+
+cleanupTests
