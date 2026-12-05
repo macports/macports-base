@@ -1,0 +1,9 @@
+This test checks that running targets on batches of ports in
+action_target keeps the behaviour of processing one port at a time:
+relative file URLs still work after auto-clean changes the working
+directory, a failed livecheck prefetch does not abort -p, and a port
+whose target throws an error is closed, so that running another
+command on it in the same process reads its Portfile again.
+
+See ticket #74784,
+https://trac.macports.org/ticket/74784
