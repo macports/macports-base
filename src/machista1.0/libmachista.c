@@ -542,7 +542,7 @@ static bool driverkit_cache_contains_path(const char *filepath)
         "/System/Volumes/Preboot/Cryptexes/OS/System/DriverKit/System/Library/dyld",
         "/System/DriverKit/System/Library/dyld",
     };
-    static const char *const cache_archs[] = { "arm64e", "x86_64", "x86_64h" };
+    static const char *const cache_archs[] = { "arm64e", "arm64e_x1", "x86_64", "x86_64h" };
     __block bool found = false;
     for (size_t dir = 0; dir < sizeof(cache_dirs) / sizeof(cache_dirs[0]) && !found; dir++) {
         for (size_t arch = 0; arch < sizeof(cache_archs) / sizeof(cache_archs[0]) && !found; arch++) {
