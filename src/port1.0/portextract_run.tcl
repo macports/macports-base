@@ -29,8 +29,8 @@ proc extract_start {args} {
 }
 
 proc extract_main {args} {
-    global UI_PREFIX distpath filespath extract.dir extract.only extract.methods \
-           extract.cmd extract.pre_args extract.post_args extract.suffix
+    global UI_PREFIX distpath filespath extract.dir extract.only \
+           extract.cmd extract.pre_args extract.post_args
 
     if {![exists distfiles] && ![exists extract.only]} {
         # nothing to do
@@ -44,8 +44,9 @@ proc extract_main {args} {
     # only supported case.
     # For files with different methods, the args are set up as per the
     # defaults for the method. If custom args are needed in this case,
-    # a custom method should be used.
-    set main_method [method_for_suffix ${extract.suffix}]
+    # a custom method should be used. Distfiles with an unrecognised
+    # suffix use the main method (see get_main_method).
+    set main_method [get_main_method]
     foreach distfile ${extract.only} {
         ui_info "$UI_PREFIX [format [msgcat::mc "Extracting %s"] $distfile]"
         if {[file exists $filespath/$distfile]} {
@@ -54,11 +55,7 @@ proc extract_main {args} {
             option extract.args "'[file join $distpath $distfile]'"
         }
 
-        if {[dict exists ${extract.methods} $distfile]} {
-            set method [dict get ${extract.methods} $distfile]
-        } else {
-            set method [method_for_suffix $distfile]
-        }
+        set method [method_for_distfile $distfile $main_method]
         ui_debug "Using extract method: $method"
 
         if {$method ne $main_method} {

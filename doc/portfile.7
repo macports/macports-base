@@ -1311,6 +1311,11 @@ Command to perform the extraction.
 Override extract method for some distfiles. By default, the extract
 command and arguments are chosen based on the filename suffix. This
 option can override that choice in case of unusually named files.
+Distfiles with an unrecognised suffix use the method for
+.Ic extract.suffix ,
+or the one selected by a
+.Ic use_*
+option if that suffix is not recognised either.
 .br
 .Sy Type:
 .Em optional
