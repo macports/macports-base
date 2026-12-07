@@ -1051,6 +1051,10 @@ namespace eval portlib {
                 *.tar.lz {
                     return lzip
                 }
+                *.tZ -
+                *.tar.Z {
+                    return compress
+                }
                 *.dmg {
                     return dmg
                 }
@@ -1091,6 +1095,9 @@ namespace eval portlib {
                 lzip {
                     return [macports::binaryInPath lzip]
                 }
+                compress {
+                    return [macports::binaryInPath uncompress]
+                }
                 dmg {
                     return [macports::findBinary hdiutil ${::portlib::autoconf::hdiutil_path}]
                 }
@@ -1116,6 +1123,9 @@ namespace eval portlib {
                 }
                 7z {
                     return {x}
+                }
+                compress {
+                    return {-c}
                 }
                 dmg {
                     return {attach}

@@ -72,6 +72,7 @@ unset _extract_use_option
 proc portextract::get_extract_post_args {method} {
     switch $method {
         bzip2 -
+        compress -
         gzip -
         lzip -
         lzma -
