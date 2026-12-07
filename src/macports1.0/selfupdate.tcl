@@ -423,6 +423,7 @@ proc selfupdate::install {source} {
         macports::macos_version_major \
         macports::os_major \
         macports::prefix \
+        macports::portsharepath \
         macports::ui_prefix \
         macports::os_platform \
         tcl_platform
@@ -437,7 +438,7 @@ proc selfupdate::install {source} {
     ui_debug "Permissions OK"
 
     # Read previously saved configure arguments if available
-    set saved_args_file [file join $prefix share macports configure_args]
+    set saved_args_file [file join $portsharepath configure_args]
     if {[file isfile $saved_args_file]} {
         set fd [open $saved_args_file r]
         set saved_args_string [string trim [read $fd]]
@@ -462,6 +463,22 @@ proc selfupdate::install {source} {
         if {$current_arg ne {}} {
             lappend configure_args $current_arg
         }
+        # Delete args that may cause issues
+        set deletions [list {-arch\s+\S+} \
+                            {-isysroot\s*\S+} \
+                            {-Wl,-syslibroot,\S+}]
+        set configure_args [lmap arg $configure_args {
+            if {[string first CC= $arg] == 0 || [string first SDKROOT= $arg] == 0} {
+                continue
+            }
+            foreach pattern $deletions {
+                set arg [regsub -all -- $pattern $arg {}]
+            }
+            if {$arg eq {} || [regexp -- {\A\S+=\s*\Z} $arg]} {
+                continue
+            }
+            string trim $arg
+        }]
     } else {
         ui_debug "No saved configure arguments found, reconstructing"
         set configure_args [list \
