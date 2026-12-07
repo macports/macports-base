@@ -129,7 +129,7 @@ namespace eval porttrace {
     proc trace_start {workpath} {
         global \
             developer_dir distpath env macportsuser configure.sdkroot \
-            portpath prefix use_xcode
+            portpath prefix_frozen use_xcode
 
         variable fifo
         variable fifo_mktemp_template
@@ -281,7 +281,7 @@ namespace eval porttrace {
         }
         # Defer back to MacPorts for dependency checks inside $prefix. This must be at the end,
         # or it'll be used instead of more specific rules.
-        ask trace_sandbox $prefix
+        ask trace_sandbox $prefix_frozen
 
         ui_debug "Tracelib Sandbox is:"
         foreach trace_entry $trace_sandbox {
@@ -408,7 +408,7 @@ namespace eval porttrace {
     # @param workpath The workpath of this installation
     # @param fifo The Unix socket name to be created
     proc create_slave {workpath fifo} {
-        global prefix developer_dir registry.path
+        global prefix_frozen developer_dir registry.path
         variable thread
 
         # Create the thread.
@@ -426,7 +426,7 @@ namespace eval porttrace {
         thread::send $thread [list macports::ui_init error]
 
         # and these variables
-        thread::send $thread [list set prefix ${prefix}]
+        thread::send $thread [list set prefix $prefix_frozen]
         thread::send $thread [list set developer_dir $developer_dir]
         # The slave thread requires the registry package.
         thread::send $thread [list package require registry 1.0]
