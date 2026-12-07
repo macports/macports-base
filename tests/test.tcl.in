@@ -16,6 +16,7 @@ set test_suite {
     statefile-version2-invalid
     statefile-version2-outdated
     svn-and-patchsites
+    target-batching
     trace
     universal
     upgrade-binary-only-processall

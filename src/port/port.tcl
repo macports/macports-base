@@ -3940,6 +3940,7 @@ proc action_target { action portlist opts } {
     set status 0
     global global_variations macports::ui_options
     set gvariations [dict create {*}[array get global_variations]]
+    set savedir [pwd]
     while {[llength $portlist] > 0} {
         set ops [list]
         set portlist_index 0
@@ -4044,12 +4045,19 @@ proc action_target { action portlist opts } {
             }
         }
         if {$status == 0} {
-            foreach {mport portname target} $ops {
-                if {[catch {mportexec $mport $target} result]} {
+            while {[llength $ops] > 0} {
+                set ops [lassign $ops mport portname target]
+                set exec_failed [catch {mportexec $mport $target} result]
+                if {$exec_failed} {
                     ui_debug $::errorInfo
+                }
+                # Restore cwd after each port, since auto-clean may change it,
+                # and otherwise relative urls would break for later ports
+                catch {cd $savedir}
+                mportclose $mport
+                if {$exec_failed} {
                     break_softcontinue "Unable to execute port $portname: $result" 1 status
                 }
-                mportclose $mport
 
                 # Process any error that wasn't thrown and handled already
                 if {$result} {
