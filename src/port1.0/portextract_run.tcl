@@ -45,7 +45,7 @@ proc extract_main {args} {
     # For files with different methods, the args are set up as per the
     # defaults for the method. If custom args are needed in this case,
     # a custom method should be used.
-    set main_method [method_for_suffix ${extract.suffix}]
+    set main_method [method_for_suffix [lindex ${extract.only} 0]]
     foreach distfile ${extract.only} {
         ui_info "$UI_PREFIX [format [msgcat::mc "Extracting %s"] $distfile]"
         if {[file exists $filespath/$distfile]} {
@@ -61,7 +61,7 @@ proc extract_main {args} {
         }
         ui_debug "Using extract method: $method"
 
-        if {$method ne $main_method} {
+        if {$method ni [list $main_method {}]} {
             if {![info exists saved_options]} {
                 set saved_options [list ${extract.cmd} ${extract.pre_args} ${extract.post_args}]
             }
@@ -89,7 +89,7 @@ proc extract_main {args} {
         if {$method eq "dmg"} {
             dropPrivileges
         }
-        if {$method ne $main_method} {
+        if {$method ne $main_method && [info exists saved_options]} {
             lassign $saved_options extract.cmd extract.pre_args extract.post_args
         }
         if {$code} {
