@@ -3038,7 +3038,9 @@ proc macports::target_hint {mport target} {
             return
         }
         set workername [ditem_key $mport workername]
-        $workername eval [list portlivecheck::livecheck_async_start]
+        if {[catch {$workername eval [list portlivecheck::livecheck_async_start]} result]} {
+            ui_debug "livecheck_async_start failed for [ditem_key $mport provides]: $result"
+        }
     }
 }
 
