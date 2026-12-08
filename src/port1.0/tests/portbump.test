@@ -154,6 +154,126 @@ test replace_checksums_multiple_distfiles {
     list $has_new_rmd1 $has_new_sha1 $has_new_rmd2 $has_new_sha2
 } -result {1 1 1 1}
 
+test replace_checksums_size_only_after_keyword {
+    A size value that also occurs in other Portfile fields is only replaced in checksums
+} -body {
+    # Regression test for #74783: the old size 3 also appears in the
+    # version and description and must be left alone there.
+    set lines [list \
+        "PortSystem 1.0" \
+        "name foo" \
+        "version 3" \
+        "revision 1" \
+        "description Test 3 items" \
+        "checksums sha256 oldsha3 \\" \
+        "          size 3" \
+    ]
+    set both {sha256 oldsha3 newsha4 size 3 4}
+    lassign [portbump::replace_checksums $lines $both] lines checksum_lines
+    set rev_line [portbump::find_revision_line $lines "foo" "foo" [lindex $checksum_lines 0]]
+    set lines [portbump::reset_revision $lines $rev_line]
+    list [join [lrange $lines 2 6] |] $checksum_lines
+} -result {{version 3|revision 0|description Test 3 items|checksums sha256 newsha4 \|          size 4} {5 6}}
+
+test replace_checksums_continued_value {
+    Replace a value on the line after its type keyword (backslash continuation)
+} -body {
+    set lines [list \
+        "checksums           sha256 \\" \
+        "                        oldsha \\" \
+        "                    size \\" \
+        "                        3" \
+        "set other 3" \
+    ]
+    set both {sha256 oldsha newsha size 3 4}
+    lassign [portbump::replace_checksums $lines $both] lines checksum_lines
+    list [join [lmap l $lines {string trim $l}] |] $checksum_lines
+} -result {{checksums           sha256 \|newsha \|size \|4|set other 3} {1 3}}
+
+test replace_checksums_append {
+    Replace values in checksums-append statements and inline lists
+} -body {
+    set lines [list \
+        "checksums rmd160 oldrmd sha256 oldsha size 10" \
+        "checksums-append extra.tar.gz rmd160 oldrmd2 sha256 oldsha2 size 20" \
+    ]
+    set both {rmd160 oldrmd newrmd sha256 oldsha newsha size 10 11 rmd160 oldrmd2 newrmd2 sha256 oldsha2 newsha2 size 20 21}
+    lassign [portbump::replace_checksums $lines $both] lines checksum_lines
+    list {*}$lines $checksum_lines
+} -result {{checksums rmd160 newrmd sha256 newsha size 11} {checksums-append extra.tar.gz rmd160 newrmd2 sha256 newsha2 size 21} {0 1}}
+
+test replace_checksums_no_chained_replacement {
+    A new value is not replaced again when it equals another distfile's old value
+} -body {
+    set lines [list \
+        "checksums a.tar.gz size 100 \\" \
+        "          b.tar.gz size 200" \
+    ]
+    set both {size 100 200 size 200 300}
+    lassign [portbump::replace_checksums $lines $both] lines checksum_lines
+    list [join $lines |] $checksum_lines
+} -result {{checksums a.tar.gz size 200 \|          b.tar.gz size 300} {0 1}}
+
+test replace_checksums_shared_old_value {
+    A value shared by several distfiles is replaced only if all agree on the new value
+} -body {
+    set lines [list \
+        "checksums a.tar.gz sha256 olda size 3 \\" \
+        "          b.tar.gz sha256 oldb size 3" \
+    ]
+    # Both distfiles change from size 3 to size 4: replace both.
+    lassign [portbump::replace_checksums $lines {sha256 olda newa size 3 4 sha256 oldb newb size 3 4}] \
+        same_lines same_indices same_ambiguous
+    # Only one distfile changes size: which "size 3" is which cannot be
+    # told apart, so leave both and report it.
+    lassign [portbump::replace_checksums $lines {sha256 olda newa size 3 4 sha256 oldb oldb size 3 3}] \
+        diff_lines diff_indices diff_ambiguous
+    list [join $same_lines |] $same_indices $same_ambiguous \
+         [join $diff_lines |] $diff_indices $diff_ambiguous
+} -result {{checksums a.tar.gz sha256 newa size 4 \|          b.tar.gz sha256 newb size 4} {0 1} {} {checksums a.tar.gz sha256 newa size 3 \|          b.tar.gz sha256 oldb size 3} 0 {{size 3}}}
+
+test replace_checksums_hash_anywhere {
+    Hashes are replaced anywhere, e.g. in cargo.crates or a variable, sizes only after the keyword
+} -body {
+    set lines [list \
+        "version 3" \
+        "set h oldsha" \
+        "checksums sha256 \$h size 3" \
+        "cargo.crates \\" \
+        "    foo 1.0.0 oldcrate" \
+    ]
+    set both {sha256 oldsha newsha size 3 4 sha256 oldcrate newcrate}
+    lassign [portbump::replace_checksums $lines $both] lines checksum_lines ambiguous unmatched
+    list [join $lines |] $checksum_lines $ambiguous $unmatched
+} -result {{version 3|set h newsha|checksums sha256 $h size 4|cargo.crates \|    foo 1.0.0 newcrate} {1 2 4} {} {}}
+
+test replace_checksums_size_after_brace_or_quote {
+    Replace a size whose keyword directly follows an opening brace or quote
+} -body {
+    set lines [list \
+        "version 3" \
+        "checksums {rmd160 olda sha256 oldb size 3}" \
+        "checksums-append a.tar.gz {size 30 sha256 oldc} b.tar.gz \"size 300 sha256 oldd\"" \
+    ]
+    set both {rmd160 olda newa sha256 oldb newb size 3 4 size 30 40 sha256 oldc newc size 300 400 sha256 oldd newd}
+    lassign [portbump::replace_checksums $lines $both] lines checksum_lines ambiguous unmatched
+    list {*}$lines $checksum_lines $ambiguous $unmatched
+} -result {{version 3} {checksums {rmd160 newa sha256 newb size 4}} {checksums-append a.tar.gz {size 40 sha256 newc} b.tar.gz "size 400 sha256 newd"} {1 2} {} {}}
+
+test replace_checksums_unmatched {
+    Report changed values that could not be found
+} -body {
+    # The size is set through a variable, so "size 3" never occurs.
+    set lines [list \
+        "set s 3" \
+        "version 3" \
+        "checksums sha256 olds size \$s" \
+    ]
+    set both {sha256 olds news size 3 4}
+    lassign [portbump::replace_checksums $lines $both] lines checksum_lines ambiguous unmatched
+    list [join $lines |] $checksum_lines $ambiguous $unmatched
+} -result {{set s 3|version 3|checksums sha256 news size $s} 2 {} {{size 3}}}
+
 # ============================================================
 # Tests for portbump::find_revision_line
 # ============================================================
