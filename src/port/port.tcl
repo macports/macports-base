@@ -3938,7 +3938,7 @@ proc action_target { action portlist opts } {
         return 1
     }
     set status 0
-    global global_variations macports::ui_options
+    global current_portdir global_variations macports::ui_options
     set gvariations [dict create {*}[array get global_variations]]
     while {[llength $portlist] > 0} {
         set ops [list]
@@ -3946,6 +3946,7 @@ proc action_target { action portlist opts } {
         foreachport $portlist {
             incr portlist_index
             set portinfo {}
+            cd $current_portdir
             # If we have a url, use that, since it's most specific
             # otherwise try to map the portname to a url
             if {$porturl eq ""} {
