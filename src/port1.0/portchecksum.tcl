@@ -34,7 +34,7 @@ default checksums {}
 default checksum.skip false
 
 # Tracing for port bump
-if {[info exists user_options(trace_checksums)]} {
+if {[info exists user_options(portbump_traces)]} {
     proc portchecksum::trace_checksums {name1 name2 op} {
         variable checksum_set_lines
         # get call site(s) in the Portfile

@@ -4032,7 +4032,7 @@ proc action_target { action portlist opts } {
                 set target $action
             }
             if {$action eq "bump"} {
-                dict set options trace_checksums 1
+                dict set options portbump_traces 1
             }
             if {![dict exists $options subport]} {
                 dict set options subport $portname
