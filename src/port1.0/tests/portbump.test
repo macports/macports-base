@@ -8,6 +8,9 @@ set pwd [file dirname [file normalize $argv0]]
 source ../port_test_autoconf.tcl
 source $macports::autoconf::top_srcdir/src/macports1.0/tests/test_setup.tcl
 
+# Enable checksum tracing needed by portbump
+set user_options(trace_checksums) 1
+
 # Provide a stub for the port callback mechanism
 namespace eval port {
     proc register_callback {args} {}
@@ -33,7 +36,8 @@ test replace_checksums_basic {
         "          sha256 bbb222 \\" \
         "          size 12345" \
     ]
-    set both {rmd160 aaa111 ccc333 sha256 bbb222 ddd444}
+    set ::portchecksum::checksum_set_lines [list 3]
+    set both [dict create distfile [dict create rmd160 {aaa111 ccc333} sha256 {bbb222 ddd444}]]
     lassign [portbump::replace_checksums $lines $both] result_lines result_indices
     set rmd_line [lindex $result_lines 3]
     set sha_line [lindex $result_lines 4]
@@ -46,10 +50,11 @@ test replace_checksums_no_change {
     set lines [list \
         "checksums rmd160 aaa111 sha256 bbb222" \
     ]
-    set both {rmd160 aaa111 aaa111 sha256 bbb222 bbb222}
+    set ::portchecksum::checksum_set_lines [list 0]
+    set both [dict create distfile [dict create rmd160 {aaa111 aaa111} sha256 {bbb222 bbb222}]]
     lassign [portbump::replace_checksums $lines $both] result_lines result_indices
     list [lindex $result_lines 0] [llength $result_indices]
-} -result {{checksums rmd160 aaa111 sha256 bbb222} 0}
+} -result {{checksums rmd160 aaa111 sha256 bbb222} 2}
 
 test replace_checksums_unique_match {
     Only replace the line containing the specific hash, not other lines
@@ -63,8 +68,9 @@ test replace_checksums_unique_match {
         "    checksums sha256 bbbb2222" \
         "\}" \
     ]
+    set ::portchecksum::checksum_set_lines [list 1 4]
     # Only replace aaaa1111, leave bbbb2222 alone
-    set both {sha256 aaaa1111 cccc3333}
+    set both [dict create distfile [dict create sha256 {aaaa1111 cccc3333}]]
     lassign [portbump::replace_checksums $lines $both] result_lines result_indices
     list [string first cccc3333 [lindex $result_lines 1]] \
          [string first bbbb2222 [lindex $result_lines 4]] \
@@ -81,13 +87,14 @@ test replace_checksums_size_whole_word {
         "          size 1234567 \\" \
         "          size 9912345" \
     ]
-    set both {size 12345 99999 size 1234567 1234567 size 9912345 9912345}
+    set ::portchecksum::checksum_set_lines [list 0]
+    set both [dict create distfile1 [dict create size {12345 99999}] distfile2 [dict create size {1234567 1234567}] distfile3 [dict create size {9912345 9912345}]]
     lassign [portbump::replace_checksums $lines $both] result_lines result_indices
     list [string first 99999   [lindex $result_lines 0]] \
          [string first 1234567 [lindex $result_lines 1]] \
          [string first 9912345 [lindex $result_lines 2]] \
          [llength $result_indices]
-} -result {15 15 15 1}
+} -result {15 15 15 3}
 
 test replace_checksums_size_field {
     Replace size field alongside hash checksums
@@ -97,7 +104,8 @@ test replace_checksums_size_field {
         "          sha256 ccc333ddd444 \\" \
         "          size   9876543" \
     ]
-    set both {rmd160 aaa111bbb222 xxx111yyy222 sha256 ccc333ddd444 zzz333www444 size 9876543 1234567}
+    set ::portchecksum::checksum_set_lines [list 0]
+    set both [dict create distfile [dict create rmd160 {aaa111bbb222 xxx111yyy222} sha256 {ccc333ddd444 zzz333www444} size {9876543 1234567}]]
     lassign [portbump::replace_checksums $lines $both] result_lines result_indices
     list [string first xxx111yyy222 [lindex $result_lines 0]] \
          [string first zzz333www444 [lindex $result_lines 1]] \
@@ -121,7 +129,8 @@ test replace_checksums_mixed_implicit_and_explicit_distfiles {
         "                    sha256 oldsha2 \\" \
         "                    size   22222" \
     ]
-    set both {rmd160 oldrmd1 newrmd1 sha256 oldsha1 newsha1 rmd160 oldrmd2 newrmd2 sha256 oldsha2 newsha2}
+    set ::portchecksum::checksum_set_lines [list 0]
+    set both [dict create distfile1 [dict create rmd160 {oldrmd1 newrmd1} sha256 {oldsha1 newsha1}] distfile2 [dict create rmd160 {oldrmd2 newrmd2} sha256 {oldsha2 newsha2}]]
     lassign [portbump::replace_checksums $lines $both] result_lines result_indices
     set implicit_rmd [expr {[string first newrmd1 [lindex $result_lines 0]] >= 0}]
     set implicit_sha [expr {[string first newsha1 [lindex $result_lines 1]] >= 0}]
@@ -145,7 +154,8 @@ test replace_checksums_multiple_distfiles {
         "          sha256 957fddd \\" \
         "          size 614136" \
     ]
-    set both {rmd160 f125aaa new_rmd1 sha256 5818bbb new_sha1 rmd160 dbc6ccc new_rmd2 sha256 957fddd new_sha2}
+    set ::portchecksum::checksum_set_lines [list 0]
+    set both [dict create git-2.53.0.tar.xz [dict create rmd160 {f125aaa new_rmd1} sha256 {5818bbb new_sha1}] git-manpages-2.53.0.tar.xz [dict create rmd160 {dbc6ccc new_rmd2} sha256 {957fddd new_sha2}]]
     lassign [portbump::replace_checksums $lines $both] result_lines result_indices
     set has_new_rmd1 [expr {[string first new_rmd1 [lindex $result_lines 1]] >= 0}]
     set has_new_sha1 [expr {[string first new_sha1 [lindex $result_lines 2]] >= 0}]
@@ -393,8 +403,8 @@ test integration_partial_mismatch {
         "          size   9999" \
     ]
     # sha256 is already correct; only size needs updating
-    set both {sha256 correcthash_aaa111bbb222ccc333ddd444 correcthash_aaa111bbb222ccc333ddd444 \
-              size 9999 12345}
+    set both [dict create distfile [dict create sha256 {correcthash_aaa111bbb222ccc333ddd444 correcthash_aaa111bbb222ccc333ddd444} \
+              size {9999 12345}]]
 
     lassign [portbump::replace_checksums $lines $both] lines checksum_lines
 
@@ -423,7 +433,8 @@ test integration_simple_portfile {
         "checksums rmd160 oldrmdhash1234567890abcdef01234567 \\" \
         "          sha256 oldshahash1234567890abcdef01234567890abcdef01234567890abcdef0123" \
     ]
-    set both {rmd160 oldrmdhash1234567890abcdef01234567 newrmdhash1234567890abcdef01234567 sha256 oldshahash1234567890abcdef01234567890abcdef01234567890abcdef0123 newshahash1234567890abcdef01234567890abcdef01234567890abcdef0123}
+    set both [dict create distfile [dict create rmd160 {oldrmdhash1234567890abcdef01234567 newrmdhash1234567890abcdef01234567} \
+                 sha256 {oldshahash1234567890abcdef01234567890abcdef01234567890abcdef0123 newshahash1234567890abcdef01234567890abcdef01234567890abcdef0123}]]
 
     lassign [portbump::replace_checksums $lines $both] lines checksum_lines
 
@@ -451,7 +462,7 @@ test integration_subport_with_shared_checksums {
         "" \
         "checksums sha256 oldhash_aaa111bbb222ccc333ddd444eee555fff666" \
     ]
-    set both {sha256 oldhash_aaa111bbb222ccc333ddd444eee555fff666 newhash_111aaa222bbb333ccc444ddd555eee666fff}
+    set both [dict create distfile [dict create sha256 {oldhash_aaa111bbb222ccc333ddd444eee555fff666 newhash_111aaa222bbb333ccc444ddd555eee666fff}]]
 
     lassign [portbump::replace_checksums $lines $both] lines checksum_lines
     set rev_line [portbump::find_revision_line $lines "clang-16" "llvm-16" [lindex $checksum_lines 0]]
@@ -478,7 +489,7 @@ test integration_variant_checksums {
         "\}" \
     ]
     # Bumping with +all variant active — only the variant hash changes
-    set both {sha256 varianthash_eee555fff666aaa111bbb222 newhash_999888777666555444333222}
+    set both [dict create distfile [dict create sha256 {varianthash_eee555fff666aaa111bbb222 newhash_999888777666555444333222}]]
 
     lassign [portbump::replace_checksums $lines $both] lines checksum_lines
     set rev_line [portbump::find_revision_line $lines "gradle" "gradle" [lindex $checksum_lines 0]]
@@ -517,16 +528,16 @@ test integration_multiple_distfiles_all_replaced {
 
     # Simulate what bump_main's loop builds when both_checksums is accumulated
     # correctly (outside the foreach distfile loop)
-    set both_checksums [list]
+    set both_checksums [dict create]
     # distfile 1: git
-    lappend both_checksums rmd160 old_rmd_git111  new_rmd_git111
-    lappend both_checksums sha256 old_sha_git222  new_sha_git222
+    dict set both_checksums git-2.51.0.tar.xz rmd160 {old_rmd_git111  new_rmd_git111}
+    dict set both_checksums git-2.51.0.tar.xz sha256 {old_sha_git222  new_sha_git222}
     # distfile 2: git-manpages
-    lappend both_checksums rmd160 old_rmd_man111  new_rmd_man111
-    lappend both_checksums sha256 old_sha_man222  new_sha_man222
+    dict set both_checksums git-manpages-2.51.0.tar.xz rmd160 {old_rmd_man111  new_rmd_man111}
+    dict set both_checksums git-manpages-2.51.0.tar.xz sha256 {old_sha_man222  new_sha_man222}
     # distfile 3: git-htmldocs
-    lappend both_checksums rmd160 old_rmd_html111 new_rmd_html111
-    lappend both_checksums sha256 old_sha_html222 new_sha_html222
+    dict set both_checksums git-htmldocs-2.51.0.tar.xz rmd160 {old_rmd_html111 new_rmd_html111}
+    dict set both_checksums git-htmldocs-2.51.0.tar.xz sha256 {old_sha_html222 new_sha_html222}
 
     lassign [portbump::replace_checksums $lines $both_checksums] lines checksum_lines
 
@@ -553,7 +564,7 @@ test integration_no_revision_line {
         "" \
         "checksums sha256 oldshahash1234567890abcdef01234567890abcdef01234567890abcdef0123" \
     ]
-    set both {sha256 oldshahash1234567890abcdef01234567890abcdef01234567890abcdef0123 newshahash1234567890abcdef01234567890abcdef01234567890abcdef0123}
+    set both [dict create distfile [dict create sha256 {oldshahash1234567890abcdef01234567890abcdef01234567890abcdef0123 newshahash1234567890abcdef01234567890abcdef01234567890abcdef0123}]]
 
     lassign [portbump::replace_checksums $lines $both] lines checksum_lines
 
