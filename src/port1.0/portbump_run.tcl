@@ -36,7 +36,8 @@ proc handle_checksum_deferred_replacements {deferred_replacements} {
     upvar unhandled_checksums unhandled_checksums \
           both_checksums both_checksums \
           lines lines \
-          checksum_lines checksum_lines
+          checksum_lines checksum_lines \
+          type_seen_on_line type_seen_on_line
     dict for {sum values} $deferred_replacements {
         lassign [lindex $values 0] cur_distfile type calculated_sum line_num
         if {[llength $values] > 1} {
@@ -53,8 +54,14 @@ proc handle_checksum_deferred_replacements {deferred_replacements} {
             }
             continue
         }
+        set matches_on_line [dict get $type_seen_on_line ${line_num},${type}]
+        if {$matches_on_line > 1} {
+            ui_warn "$type matched multiple times on line [expr {$line_num + 1}]"
+            # mark as already warned about
+            dict set type_seen_on_line ${line_num},${type} 0
+        }
         set line [lindex $lines $line_num]
-        if {[regsub -all "\\y${sum}\\y" $line $calculated_sum new_line]} {
+        if {$matches_on_line == 1 && [regsub -all "\\y${sum}\\y" $line $calculated_sum new_line]} {
             lset lines $line_num $new_line
             lappend checksum_lines $line_num
         } else {
@@ -87,7 +94,7 @@ proc handle_checksum_deferred_replacements {deferred_replacements} {
 proc replace_checksums {lines both_checksums} {
     global portchecksum::checksum_set_lines
     set checksum_lines [list]
-    set in_checksums 0
+    set type_seen_on_line [dict create]
     set deferred_replacements [dict create]
     set unhandled_checksums [dict create]
     # First check locations where we know checksums are set
@@ -98,6 +105,7 @@ proc replace_checksums {lines both_checksums} {
                 dict for {type sums} $typedict {
                     lassign $sums sum calculated_sum
                     if {[regexp "\\y${sum}\\y" $line]} {
+                        dict incr type_seen_on_line ${i},${type}
                         if {[dict exists $deferred_replacements $sum]} {
                             # no need to find further matches
                             if {[dict exists $both_checksums $cur_distfile]} {
@@ -130,6 +138,7 @@ proc replace_checksums {lines both_checksums} {
                 dict for {type sums} $typedict {
                     lassign $sums sum calculated_sum
                     if {[regexp "\\y${sum}\\y" $line]} {
+                        dict incr type_seen_on_line ${i},${type}
                         if {[dict exists $deferred_replacements $sum]} {
                             dict unset both_checksums $cur_distfile $type
                             if {[dict size [dict get $both_checksums $cur_distfile]] == 0} {
