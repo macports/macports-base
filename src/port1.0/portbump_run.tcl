@@ -93,6 +93,9 @@ proc handle_checksum_deferred_replacements {deferred_replacements} {
 #   both_checksums - dict of distfile -> type -> {old_sum new_sum} mappings
 proc replace_checksums {lines both_checksums} {
     global portchecksum::checksum_set_lines
+    if {![info exists checksum_set_lines]} {
+        set checksum_set_lines {}
+    }
     set checksum_lines [list]
     set type_seen_on_line [dict create]
     set deferred_replacements [dict create]
@@ -180,6 +183,19 @@ proc replace_checksums {lines both_checksums} {
 #
 # Returns: line index, or -1 if no revision line found
 proc find_revision_line {lines subport portname anchor} {
+    # First try locations known to have set revision
+    global portmain::revision_set_lines revision
+    if {![info exists revision_set_lines]} {
+        set revision_set_lines {}
+    }
+    set pattern [string cat {\yrevision\s+} $revision {\y}]
+    foreach line_no $revision_set_lines {
+        set line [lindex $lines $line_no]
+        if {[regexp $pattern $line]} {
+            return $line_no
+        }
+    }
+
     # For a subport, prefer an inline revision on its subport declaration line
     # (e.g. "subport clang-16 { revision 9 }").
     if {$subport ne $portname} {

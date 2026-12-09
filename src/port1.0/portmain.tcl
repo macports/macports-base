@@ -68,6 +68,25 @@ proc portmain::check_option_integer {option action args} {
     }
 }
 
+if {[info exists user_options(portbump_traces)]} {
+    proc portmain::trace_revision {name1 name2 op} {
+        variable revision_set_lines
+        # get call site(s) in the Portfile
+        for {set level [info frame]} {$level > 0} {incr level -1} {
+            set framedict [info frame $level]
+            if {![dict exists $framedict file] || [file tail [dict get $framedict file]] ne "Portfile"} {
+                continue
+            }
+            if {[dict exists $framedict line]} {
+                # convert to 0 indexed
+                lappend revision_set_lines [expr {[dict get $framedict line]-1}]
+            }
+        }
+    }
+    trace add variable revision write portmain::trace_revision
+}
+
+
 # Order of option_proc and option_export matters. Filter before exporting.
 
 # Assign option procedure to default_variants
