@@ -32,3 +32,22 @@ options checksums checksum.skip
 # Defaults
 default checksums {}
 default checksum.skip false
+
+# Tracing for port bump
+if {[info exists user_options(trace_checksums)]} {
+    proc portchecksum::trace_checksums {name1 name2 op} {
+        variable checksum_set_lines
+        # get call site(s) in the Portfile
+        for {set level [info frame]} {$level > 0} {incr level -1} {
+            set framedict [info frame $level]
+            if {![dict exists $framedict file] || [file tail [dict get $framedict file]] ne "Portfile"} {
+                continue
+            }
+            if {[dict exists $framedict line]} {
+                # convert to 0 indexed
+                lappend checksum_set_lines [expr {[dict get $framedict line]-1}]
+            }
+        }
+    }
+    trace add variable checksums write portchecksum::trace_checksums
+}

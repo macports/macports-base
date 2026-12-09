@@ -32,6 +32,43 @@ package require portchecksum 1.0
 
 namespace eval portbump {
 
+proc handle_checksum_deferred_replacements {deferred_replacements} {
+    upvar unhandled_checksums unhandled_checksums \
+          both_checksums both_checksums \
+          lines lines \
+          checksum_lines checksum_lines
+    dict for {sum values} $deferred_replacements {
+        lassign [lindex $values 0] cur_distfile type calculated_sum line_num
+        if {[llength $values] > 1} {
+            ui_warn "$type $sum found on multiple lines, not replacing"
+            foreach val $values {
+                lassign $val cur_distfile type
+                dict set unhandled_checksums $cur_distfile $type 1
+                if {[dict exists $both_checksums $cur_distfile]} {
+                    dict unset both_checksums $cur_distfile $type
+                    if {[dict size [dict get $both_checksums $cur_distfile]] == 0} {
+                        dict unset both_checksums $cur_distfile
+                    }
+                }
+            }
+            continue
+        }
+        set line [lindex $lines $line_num]
+        if {[regsub -all "\\y${sum}\\y" $line $calculated_sum new_line]} {
+            lset lines $line_num $new_line
+            lappend checksum_lines $line_num
+        } else {
+            dict set unhandled_checksums $cur_distfile $type 1
+        }
+        if {[dict exists $both_checksums $cur_distfile]} {
+            dict unset both_checksums $cur_distfile $type
+            if {[dict size [dict get $both_checksums $cur_distfile]] == 0} {
+                dict unset both_checksums $cur_distfile
+            }
+        }
+    }
+}
+
 # replace_checksums
 #
 # Replace old checksum hash values with new ones in a list of lines.
@@ -46,22 +83,70 @@ namespace eval portbump {
 # directly into the pattern.
 #
 #   lines          - list of Portfile lines
-#   both_checksums - list of {type old_sum new_sum} triples
+#   both_checksums - dict of distfile -> type -> {old_sum new_sum} mappings
 proc replace_checksums {lines both_checksums} {
+    global portchecksum::checksum_set_lines
     set checksum_lines [list]
-    foreach {type sum calculated_sum} $both_checksums {
-        if {$sum eq $calculated_sum} {
-            continue
+    set in_checksums 0
+    set deferred_replacements [dict create]
+    set unhandled_checksums [dict create]
+    # First check locations where we know checksums are set
+    foreach startline $checksum_set_lines {
+        for {set i $startline} {$i < [llength $lines]} {incr i} {
+            set line [lindex $lines $i]
+            dict for {cur_distfile typedict} $both_checksums {
+                dict for {type sums} $typedict {
+                    lassign $sums sum calculated_sum
+                    if {[regexp "\\y${sum}\\y" $line]} {
+                        if {[dict exists $deferred_replacements $sum]} {
+                            # no need to find further matches
+                            if {[dict exists $both_checksums $cur_distfile]} {
+                                dict unset both_checksums $cur_distfile $type
+                                if {[dict size [dict get $both_checksums $cur_distfile]] == 0} {
+                                    dict unset both_checksums $cur_distfile
+                                }
+                            }
+                        }
+                        dict lappend deferred_replacements $sum [list $cur_distfile $type $calculated_sum $i]
+                    }
+                }
+            }
+            if {[dict size $both_checksums] == 0 || [string index $line end] ne "\\"} {
+                break
+            }
         }
+        if {[dict size $both_checksums] == 0} {
+            break
+        }
+    }
+    handle_checksum_deferred_replacements $deferred_replacements
+    set deferred_replacements [dict create]
+    # If any have not been found, scan the whole file. This has a
+    # higher chance of ambiguities.
+    if {[dict size $both_checksums] > 0} {
         for {set i 0} {$i < [llength $lines]} {incr i} {
             set line [lindex $lines $i]
-            if {[regsub -all "\\y${sum}\\y" $line $calculated_sum new_line]} {
-                lset lines $i $new_line
-                lappend checksum_lines $i
+            dict for {cur_distfile typedict} $both_checksums {
+                dict for {type sums} $typedict {
+                    lassign $sums sum calculated_sum
+                    if {[regexp "\\y${sum}\\y" $line]} {
+                        if {[dict exists $deferred_replacements $sum]} {
+                            dict unset both_checksums $cur_distfile $type
+                            if {[dict size [dict get $both_checksums $cur_distfile]] == 0} {
+                                dict unset both_checksums $cur_distfile
+                            }
+                        }
+                        dict lappend deferred_replacements $sum [list $cur_distfile $type $calculated_sum $i]
+                    }
+                }
+            }
+            if {[dict size $both_checksums] == 0} {
+                break
             }
         }
     }
-    return [list $lines $checksum_lines]
+    handle_checksum_deferred_replacements $deferred_replacements
+    return [list $lines $checksum_lines $unhandled_checksums]
 }
 
 # find_revision_line
@@ -201,7 +286,7 @@ proc bump_main {args} {
     if {[portchecksum::parse_checksums $checksums_str] eq "yes"} {
         global distpath
 
-        set both_checksums [list]
+        set both_checksums [dict create]
         foreach distfile $all_dist_files {
             ui_info "$UI_PREFIX [format [msgcat::mc "Checksumming %s"] $distfile]"
 
@@ -222,7 +307,7 @@ proc bump_main {args} {
                 # Iterate on this list to check the actual values.
                 foreach {type sum} $portfile_checksums {
                     set calculated_sum [portchecksum::calc_$type $fullpath]
-                    lappend both_checksums $type $sum $calculated_sum
+                    dict set both_checksums $distfile $type [list $sum $calculated_sum]
 
                     if {$sum eq $calculated_sum} {
                         ui_debug "[format [msgcat::mc "Correct (%s) bump for %s"] $type $distfile]"
@@ -271,13 +356,19 @@ proc bump_main {args} {
     } else {
         global version subport
 
+        set changed_checksums [dict create]
         ui_msg "We will bump these:"
-        foreach {type sum calculated_sum} $both_checksums {
-            if {$sum eq $calculated_sum} {
-                continue
+        dict for {distfile typedict} $both_checksums {
+            dict set changed_checksums $distfile [dict create]
+            dict for {type sums} $typedict {
+                lassign $sums sum calculated_sum
+                if {$sum eq $calculated_sum} {
+                    continue
+                }
+                ui_msg [format "Old %-8s %s" ${type}: $sum]
+                ui_msg [format "New %-8s %s" ${type}: $calculated_sum]
+                dict set changed_checksums $distfile $type $sums
             }
-            ui_msg [format "Old %-8s %s" ${type}: $sum]
-            ui_msg [format "New %-8s %s" ${type}: $calculated_sum]
         }
 
         # Get the uid of Portfile owner
@@ -293,7 +384,7 @@ proc bump_main {args} {
             # Get Portfile attributes
             set attributes [file attributes $portfile]
 
-            lassign [replace_checksums $lines $both_checksums] lines checksum_lines
+            lassign [replace_checksums $lines $changed_checksums] lines checksum_lines unhandled_checksums
             foreach cl $checksum_lines {
                 ui_debug "Replaced checksum on line [expr {$cl + 1}]"
             }
@@ -360,7 +451,19 @@ proc bump_main {args} {
                 # Restore Portfile attributes
                 file attributes $portfile {*}$attributes
 
-                ui_msg "Checksums successfully bumped. Suggested commit message:"
+                if {[dict size $unhandled_checksums] == 0} {
+                    ui_msg "Checksums successfully bumped."
+                } else {
+                    ui_warn "Checksums partially bumped. Please check them manually."
+                    ui_warn "These checksums were not updated:"
+                    dict for {distfile typedict} $unhandled_checksums {
+                        ui_warn "  $distfile"
+                        foreach type [dict keys $typedict] {
+                            ui_warn "    $type"
+                        }
+                    }
+                }
+                ui_msg "Suggested commit message:"
                 ui_msg [format "%-8s%s: update to %s" "" ${subport} $version]
             }
         }
