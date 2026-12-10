@@ -1,8 +1,8 @@
 Don't use strchrnul on macOS < 15.4.
 
---- vendor/tcl/pkgs/sqlite3.53.0/compat/sqlite3/sqlite3.c.orig	2026-04-10 09:47:22
-+++ vendor/tcl/pkgs/sqlite3.53.0/compat/sqlite3/sqlite3.c	2026-04-10 09:55:38
-@@ -32269,13 +32269,21 @@ SQLITE_API void sqlite3_str_vappendf(
+--- vendor/tcl/pkgs/sqlite3.54.1/compat/sqlite3/sqlite3.c.orig	2026-12-04 01:32:09
++++ vendor/tcl/pkgs/sqlite3.54.1/compat/sqlite3/sqlite3.c	2026-12-10 19:36:57
+@@ -33074,13 +33074,21 @@ SQLITE_API void sqlite3_str_vappendf(
      if( c!='%' ){
        bufpt = (char *)fmt;
  #if HAVE_STRCHRNUL
@@ -26,6 +26,6 @@ Don't use strchrnul on macOS < 15.4.
 +            fmt = bufpt + strlen(bufpt);
 +        }
 +      }
-       sqlite3_str_append(pAccum, bufpt, (int)(fmt - bufpt));
+       sqlite3StrAppend64(pAccum, bufpt, fmt - bufpt);
        if( *fmt==0 ) break;
      }
