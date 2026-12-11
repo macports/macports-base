@@ -22,7 +22,7 @@ Release 2.13.0 (unreleased)
     - Extracting zstd distfiles is now supported. The suffixes .tzst
       and .tar.zst are detected. (#72713, jmr in 884d777)
 
-    - Add blake3 as new supported checksum type.
+    - Add BLAKE3 as new supported checksum type.
       (#63885, herbygillot in 1dadbbf8b)
 
     - Add livecheck.user_agent option.
@@ -36,8 +36,8 @@ Release 2.13.0 (unreleased)
     - Recognize libraries in the DriverKit shared cache during rev-upgrade.
       (i0ntempest in 263974b)
 
-    - Update the bundled copy of Tcl to version 9.0.4.
-      (jmr in d875700, 49767c8)
+    - Update the bundled copy of Tcl to version 9.0.5.
+      (jmr in d875700, 49767c8, 2476046)
 
     - Fix trace mode on arm64 for macOS > 14.
       (#66358, cal in aacd364)
