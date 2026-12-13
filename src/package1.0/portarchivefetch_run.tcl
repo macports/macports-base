@@ -193,13 +193,27 @@ proc rename_as_root {src dest} {
     }
 }
 
+# Return 1 if an archive for this port is already on disk, or the port is
+# installed with its image extracted to a directory (portimage_mode
+# directory); otherwise 0.
+proc have_existing_archive {} {
+    global force_archive_refresh subport version revision portvariants
+    set include_installed [expr {![tbool force_archive_refresh]}]
+    if {[find_portarchive_path $include_installed] ne ""} {
+        return 1
+    }
+    return [expr {$include_installed
+        && [registry_exists $subport $version $revision $portvariants]
+        && [file isdirectory [file rootname [get_portimage_path]]]}]
+}
+
 # Perform a standard fetch, assembling fetch urls from
 # the listed url variable and associated archive file
 proc fetchfiles {{async no} args} {
     global UI_PREFIX archivefetch.fulldestpath archivefetch.user \
            archivefetch.password archivefetch.use_epsv \
            archivefetch.ignore_sslcert archive.subdir portverbose \
-           ports_binary_only portdbpath force_archive_refresh \
+           ports_binary_only portdbpath \
            subport macportsuser install.user install.group
     variable archivefetch_urls
     variable ::portfetch::urlmap
@@ -261,15 +275,10 @@ proc fetchfiles {{async no} args} {
     }
     set sorted no
 
-    set include_installed [expr {![tbool force_archive_refresh]}]
-    set existing_archive [find_portarchive_path $include_installed]
-    if {$existing_archive eq "" && $include_installed
-        && [file isdirectory [file rootname [get_portimage_path]]]} {
-        set existing_archive yes
-    }
+    set have_archive [have_existing_archive]
 
     foreach {url_var archive} $archivefetch_urls {
-        if {![file isfile ${archivefetch.fulldestpath}/${archive}] && $existing_archive eq ""} {
+        if {![file isfile ${archivefetch.fulldestpath}/${archive}] && !$have_archive} {
             if {$async} {
                 # Skip if something else is already fetching this file
                 if {[curlwrap_async_file_is_in_progress ${incoming_path}/${archive}]} {
@@ -444,18 +453,13 @@ proc fetchfiles {{async no} args} {
 
 # Check if all archives are already present.
 proc archives_present {} {
-    global archivefetch.fulldestpath force_archive_refresh
+    global archivefetch.fulldestpath
     variable archivefetch_urls
 
-    set include_installed [expr {![tbool force_archive_refresh]}]
-    set existing_archive [find_portarchive_path $include_installed]
-    if {$existing_archive eq "" && $include_installed
-        && [file isdirectory [file rootname [get_portimage_path]]]} {
-        set existing_archive yes
-    }
+    set have_archive [have_existing_archive]
 
     foreach {url_var archive} $archivefetch_urls {
-        if {![file isfile ${archivefetch.fulldestpath}/${archive}] && $existing_archive eq ""} {
+        if {![file isfile ${archivefetch.fulldestpath}/${archive}] && !$have_archive} {
             return 0
         }
     }
