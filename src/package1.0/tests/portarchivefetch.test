@@ -133,6 +133,37 @@ test fetchfiles {
 } -result "Fetch files successful."
 
 
+test archives_present_image_directory {
+    An extracted port image counts as an archive only when the port is installed.
+} -setup {
+    global os.platform os.subplatform os.major os.version os.arch destpath package.destpath \
+        configure.build_arch subport version revision package.flat maintainers description \
+        categories supported_archs name porturl portdbpath portpath workpath distname \
+        filespath license platforms portvariants portarchivetype force_archive_refresh \
+        archivefetch.fulldestpath
+    env_init
+
+    set portvariants ""
+    set portarchivetype tbz2
+    set force_archive_refresh no
+    set archivefetch.fulldestpath $pwd/incoming
+    set portarchivefetch::archivefetch_urls [list archive_sites [get_portimage_name]]
+    file mkdir [file rootname [get_portimage_path]]
+} -body {
+    if {[portarchivefetch::archives_present]} {
+        return "FAIL: image directory of a port that is not installed counted as an archive"
+    }
+    interp alias {} registry_exists {} apply {args {return 1}}
+    if {![portarchivefetch::archives_present]} {
+        return "FAIL: image directory of an installed port not counted as an archive"
+    }
+    return "archives_present successful."
+} -cleanup {
+    interp alias {} registry_exists {} registry::entry_exists
+    file delete -force $portdbpath
+} -result "archives_present successful."
+
+
 # test archivefetch_start
 # test archivefetch_main
 
