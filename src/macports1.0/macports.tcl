@@ -2789,14 +2789,11 @@ proc mportopen {porturl {options {}} {variations {}} {nocache {}}} {
 # mportopen_installed
 # opens a portfile stored in the registry
 proc mportopen_installed {name version revision variants options} {
-    global macports::registry.path
+    global macports::registry.path global_variations
     set regref [lindex [registry::entry imaged $name $version $revision $variants] 0]
     set portfile_dir [file join ${registry.path} registry portfiles ${name}-${version}_${revision} [$regref portfile]]
 
-    set negative_variations [dict filter \
-        [macports::_variants_to_variations [$regref requested_variants]] \
-        value -]
-    set variations [dict merge $negative_variations [macports::_variants_to_variations [$regref variants]]]
+    set variations [macports::_variants_to_variations [$regref requested_variants]]
 
     dict set options subport $name
 
@@ -2815,6 +2812,11 @@ proc mportopen_installed {name version revision variants options} {
     #registry::entry close $regref
 
     set retmport [mportopen file://${portfile_dir}/ $options $variations]
+    # We don't record the global variations that were configured at the time
+    # of installation, and using those might be confusing anyway. Use the
+    # current ones for any dependencies.
+    set full_variations [dict merge [array get global_variations] $variations]
+    ditem_key $retmport variations $full_variations
     set workername [ditem_key $retmport workername]
     foreach var {version revision variants} {
         $workername eval [list set _inregistry_${var} [set $var]]
