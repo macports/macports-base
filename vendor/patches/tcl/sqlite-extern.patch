@@ -1,7 +1,7 @@
 Make the normal sqlite3 API externally visible (until we switch to tdbc...)
 
---- vendor/tcl/pkgs/sqlite3.54.1/Makefile.in.orig	2026-12-04 01:13:05
-+++ vendor/tcl/pkgs/sqlite3.54.1/Makefile.in	2026-12-10 19:27:34
+--- vendor/tcl/pkgs/sqlite3.55.0/Makefile.in.orig	2026-12-04 01:13:05
++++ vendor/tcl/pkgs/sqlite3.55.0/Makefile.in	2026-12-10 19:27:34
 @@ -148,7 +148,7 @@
  INCLUDES	= @PKG_INCLUDES@ @TCL_INCLUDES@ -I. -I$(srcdir)/..
  #INCLUDES	= @PKG_INCLUDES@ @TCL_INCLUDES@ @TK_INCLUDES@ @TK_XINCLUDES@
@@ -11,8 +11,8 @@ Make the normal sqlite3 API externally visible (until we switch to tdbc...)
  
  # TCL_DEFS is not strictly need here, but if you remove it, then you
  # must make sure that configure.ac checks for the necessary components
---- vendor/tcl/pkgs/sqlite3.54.1/configure.orig	2026-12-01 19:26:34
-+++ vendor/tcl/pkgs/sqlite3.54.1/configure	2026-12-10 19:29:32
+--- vendor/tcl/pkgs/sqlite3.55.0/configure.orig	2026-12-01 19:26:34
++++ vendor/tcl/pkgs/sqlite3.55.0/configure	2026-12-10 19:29:32
 @@ -6011,7 +6011,7 @@
  
  else
