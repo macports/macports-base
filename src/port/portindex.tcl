@@ -33,61 +33,40 @@ proc print_usage {} {
     puts "-x:\tInclude extra (optional) information in the PortIndex, like variant description and port notes."
 }
 
-proc _write_index {name len line} {
-    global fd
-    puts $fd [list $name $len]
-    puts $fd $line
-}
-
 # Code that runs in worker threads
 set worker_init_script {
 
 package require macports
 package require Thread
 
-proc _read_index {idx} {
-    global qindex oldfd
-    set offset [dict get $qindex $idx]
-    seek $oldfd $offset
-    gets $oldfd in_line
-    lassign $in_line name len
-    set out_line [read $oldfd [expr {$len - 1}]]
-
-    return [list $name $len $out_line]
-}
-
-proc _index_from_portinfo {portinfo {is_subport no}} {
-    global keepkeys
+proc _write_index_from_portinfo {portinfo {subports {}}} {
+    global keepkeys portindex_outfd
     set keep_portinfo [dict filter $portinfo script {key val} {
         dict exists $keepkeys $key
     }]
 
-    # if this is not a subport, add the "subports" key
-    if {!$is_subport && [dict exists $portinfo subports]} {
-        dict set keep_portinfo subports [dict get $portinfo subports]
+    if {[llength $subports] > 0} {
+        dict set keep_portinfo subports $subports
     }
 
+    set offset [tell $portindex_outfd]
     set len [expr {[string length $keep_portinfo] + 1}]
-    return [list [dict get $portinfo name] $len $keep_portinfo]
+    puts $portindex_outfd [string cat [list [dict get $portinfo name] $len] \n $keep_portinfo]
+    return $offset
 }
 
-proc _open_port {portdir absportdir {subport {}}} {
-    global macports::prefix
+proc _open_port {portdir {subport {}}} {
+    global macports::prefix macports::prefix_frozen directory
     # Make sure $prefix expands to '${prefix}' so that the PortIndex is
     # portable across prefixes, see https://trac.macports.org/ticket/53169 and
     # https://trac.macports.org/ticket/17182.
-    set save_prefix $prefix
     try {
         set prefix {${prefix}}
-        if {$subport ne {}} {
-            set port_options [dict create subport $subport]
-        } else {
-            set port_options {}
-        }
-        set mport [mportopen file://$absportdir $port_options]
+        set port_options [expr {$subport ne {} ? [dict create subport $subport] : {}}]
+        set mport [mportopen file://[file join $directory $portdir] $port_options]
     } finally {
         # Restore prefix to the previous value
-        set prefix $save_prefix
+        set prefix $prefix_frozen
     }
 
     set portinfo [mportinfo $mport]
@@ -99,195 +78,346 @@ proc _open_port {portdir absportdir {subport {}}} {
 
 proc pindex {portdir {subport {}}} {
     try {
-        global directory full_reindex oldmtime qindex
+        set portinfo [_open_port $portdir $subport]
+        # if this is not a subport, get this portfile's subports (if any)
+        set subports [expr {$subport eq {} && [dict exists $portinfo subports] ? [dict get $portinfo subports] : {}}]
+        set offset [_write_index_from_portinfo $portinfo $subports]
 
-        set absportdir [file join $directory $portdir]
-        set portfile [file join $absportdir Portfile]
-        if {$subport ne ""} {
-            set qname [string tolower $subport]
-            set is_subport 1
-        } else {
-            set qname [string tolower [file tail $portdir]]
-            set is_subport 0
-        }
-
-        # Return values
-        set subports {}
-        set mtime [file mtime $portfile]
-
-        # try to reuse the existing entry if it's still valid
-        if {$full_reindex != 1 && [dict exists $qindex $qname] && $oldmtime >= $mtime} {
-            global ui_options
-            try {
-                lassign [_read_index $qname] name len portinfo
-
-                # reuse entry if it was made from the same portdir
-                if {[dict exists $portinfo portdir] && [dict get $portinfo portdir] eq $portdir} {
-                    set output [list $name $len $portinfo]
-
-                    if {!$is_subport} {
-                        if {[info exists ui_options(ports_debug)]} {
-                            puts "Reusing existing entry for $portdir"
-                        }
-
-                        # report any subports
-                        if {[dict exists $portinfo subports]} {
-                            set subports [dict get $portinfo subports]
-                        }
-                    }
-
-                    return [list -1 $output $subports $mtime]
-                }
-            } on error {} {
-                ui_warn "Failed to open old entry for ${portdir}, making a new one"
-                if {[info exists ui_options(ports_debug)]} {
-                    puts "$::errorInfo"
-                }
-            }
-        }
-
-        try {
-            set portinfo [_open_port $portdir $absportdir $subport]
-            set output [_index_from_portinfo $portinfo $is_subport]
-
-            # report this portfile's subports (if any)
-            if {!$is_subport && [dict exists $portinfo subports]} {
-                set subports [dict get $portinfo subports]
-            }
-        } on error {eMessage} {
-            set subportmsg [expr {$is_subport ? " with subport '${subport}'" : {}}]
-            set output "Failed to parse file $portdir/Portfile${subportmsg}: $eMessage"
-            return [list 1 $output {} 0]
-        }
-
-        return [list 0 $output $subports $mtime]
+        return [list 0 $offset $subports]
     } on error {eMessage} {
-        set subportmsg [expr {$subport ne {} ? " with subport '${subport}'" : {}}]
-        set output "Failed to parse file $portdir/Portfile${subportmsg}: $eMessage"
-        return [list 1 $output {} 0]
+        return [list 1 $eMessage]
     }
+}
+
+proc pindex_multi {portlist} {
+    global portindex_main_tid portindex_thread_num portindex_outfd \
+           portindex_must_flush
+    set pending_subports [list]
+    set ret [list]
+    set batchsize [llength $portlist]
+    foreach {portdir subport} $portlist {
+        lassign [pindex $portdir $subport] status offset_or_msg subports
+        # status: 0 = success, 1 = fail
+        lappend ret [list $portdir $subport $status $offset_or_msg $subports]
+        if {!$status} {
+            foreach newsubport $subports {
+                lappend pending_subports $portdir $newsubport
+            }
+        }
+    }
+    if {[llength $pending_subports] > $batchsize} {
+        set excess_subports [lrange $pending_subports $batchsize end]
+        set pending_subports [lrange $pending_subports 0 ${batchsize}-1]
+        thread::send -async $portindex_main_tid [list _queue_subports $excess_subports]
+    }
+    foreach {portdir subport} $pending_subports {
+        lappend ret [list $portdir $subport {*}[pindex $portdir $subport]]
+    }
+    if {$portindex_must_flush} {
+        chan flush $portindex_outfd
+    }
+    thread::send -async $portindex_main_tid [list _report_completion $portindex_thread_num $ret]
+}
+
+proc _start_flushing {} {
+    global portindex_must_flush portindex_outfd
+    set portindex_must_flush 1
+    chan flush $portindex_outfd
 }
 
 }
 # End worker_init_script
 
+proc _queue_subports {subports} {
+    global pending_ports offset_map
+    foreach {portdir subport} $subports {
+        dict set offset_map $subport {}
+        lappend pending_ports $portdir $subport
+        split_batches
+    }
+}
+
+proc _report_completion {thread_num statuses} {
+    global pending_completions threadid_map available_threads
+    lappend pending_completions [list $thread_num $statuses]
+    lappend available_threads [dict get $threadid_map $thread_num]
+}
+
+proc _read_index {offset fd} {
+    seek $fd $offset
+    gets $fd in_line
+    lassign $in_line name len
+    set out_line [read $fd [expr {$len - 1}]]
+
+    return [list $name $len $out_line]
+}
+
+proc _write_index {name len line} {
+    global fd
+    puts $fd [string cat [list $name $len] \n $line]
+}
+
 proc init_threads {} {
-    global worker_init_script qindex keepkeys ui_options \
-           global_options var_overrides directory full_reindex oldfd \
-           oldmtime maxjobs poolid pending_jobs subports_todo
-    append worker_init_script \
-        [list set qindex $qindex] \n \
+    global worker_init_script keepkeys ui_options global_options \
+           var_overrides directory pending_ports pending_batches \
+           batch_size pending_completions max_threads thread_count \
+           available_threads threadid_map fd_map flush_output
+
+    set ui_options_dict [array get ui_options]
+    if {![dict exists $ui_options_dict ports_debug]} {
+        dict set ui_options_dict ports_quiet yes
+    }
+
+    append worker_init_script \n \
+        [list set portindex_main_tid [thread::id]] \n \
         [list set keepkeys $keepkeys] \n \
-        [list array set ui_options [array get ui_options]] \n \
+        [list array set ui_options $ui_options_dict] \n \
         [list array set global_options [array get global_options]] \n \
         [list set directory $directory] \n \
-        [list set full_reindex $full_reindex] \n \
+        [list set portindex_must_flush 0] \n \
         [list mportinit ui_options global_options]
-    if {[info exists oldfd]} {
-        global outpath
-        append worker_init_script \n \
-            [list set outpath $outpath] \n \
-            {set oldfd [open $outpath r]}
-    }
-    if {[info exists oldmtime]} {
-        append worker_init_script \
-            \n [list set oldmtime $oldmtime]
-    }
-    if {$var_overrides ne {}} {
+    if {[llength $var_overrides] > 0} {
         append worker_init_script \
             \n [list macports::override_vars $var_overrides]
     }
-    set maxjobs [macports::get_parallel_jobs 0]
-    set poolid [tpool::create -minworkers 1 -maxworkers $maxjobs -initcmd $worker_init_script]
-    set pending_jobs [dict create]
-    set subports_todo [list]
+    append worker_init_script \n [list thread::wait]
+
+    set available_threads [list]
+    set threadid_map [dict create]
+    set fd_map [dict create]
+    set flush_output 0
+    set thread_count 0
+    set pending_ports [list]
+    set pending_batches [list]
+    set pending_completions [list]
+    set batch_size 4
+    set max_threads [expr {min([macports::get_parallel_jobs 0], 6)}]
 }
 
-proc handle_completed_jobs {} {
-    global poolid pending_jobs maxjobs subports_todo stats ui_options
-    set completed_jobs [tpool::wait $poolid [dict keys $pending_jobs]]
-    macports::check_signals
-    set subports_done 0
-    foreach completed_job $completed_jobs {
-        lassign [dict get $pending_jobs $completed_job] portdir subport
-        dict unset pending_jobs $completed_job
-        if {[catch {tpool::get $poolid $completed_job} result]} {
-            set status 1
-            set subportmsg [expr {$subport ne {} ? " with subport '${subport}'" : {}}]
-            set output "Failed to parse file ${portdir}/Portfile${subportmsg}: $result"
-        } else {
-            lassign $result status output subports mtime
+# Return the ID of a thread that is available for use, or an empty
+# string if no threads are available. Creates new threads up to the
+# maximum if needed.
+proc get_available_thread {} {
+    global available_threads
+    # Look for an idle thread.
+    if {[llength $available_threads] > 0} {
+        return [lpop available_threads end]
+    }
+    # Create a new thread if possible.
+    global max_threads thread_count
+    if {$thread_count < $max_threads} {
+        global worker_init_script tempportindex threadid_map fd_map flush_output
+        set free_tid [thread::create -preserved $worker_init_script]
+        incr thread_count
+        set perthread_init_script [list set portindex_thread_num $thread_count]
+        append perthread_init_script \n \
+            [list set portindex_outpath ${tempportindex}${thread_count}] \n \
+            {set portindex_outfd [open $portindex_outpath w]}
+        if {$flush_output} {
+            append perthread_init_script \n \
+                [list _start_flushing]
         }
-        # -1 = skipped, 0 = success, 1 = fail
-        if {$status == 1} {
+        thread::send $free_tid $perthread_init_script
+        dict set threadid_map $thread_count $free_tid
+        dict set fd_map $thread_count [open ${tempportindex}${thread_count} r]
+        return $free_tid
+    }
+    return {}
+}
+
+proc handle_completed_jobs {completion} {
+    global offset_map stats ui_options
+    lassign $completion thread_num statuses
+    set print [expr {![info exists ui_options(ports_quiet)]}]
+    foreach status_vec $statuses {
+        dict incr stats total
+        lassign $status_vec portdir subport status offset_or_msg subports
+        if {$print && $subport eq {}} {
+            puts "Adding port $portdir"
+        }
+        set key [expr {$subport ne {} ? $subport : $portdir}]
+        # 0 = success, 1 = fail
+        if {$status == 0} {
+            set val [list $thread_num $offset_or_msg]
+            if {[llength $subports] > 0} {
+                if {$print} {
+                    foreach sp $subports {
+                        puts "Adding subport $sp"
+                    }
+                }
+                lappend val $subports
+            }
+            dict set offset_map $key $val
+        } else {
             dict incr stats failed
-            dict incr stats total
-            puts stderr $output
-        } elseif {$status == 0 || $status == -1} {
-            # queue jobs for subports
-            if {$subport eq {}} {
-                foreach nextsubport $subports {
-                    lappend subports_todo [list $portdir $nextsubport]
+            set subportmsg [expr {$subport ne {} ? " with subport '${subport}'" : {}}]
+            puts stderr "Failed to parse file $portdir/Portfile${subportmsg}: $offset_or_msg"
+            dict unset offset_map $key
+        }
+    }
+}
+
+# Handle an existing PortIndex entry if possible
+proc _try_existing {portdir} {
+    global directory oldfd qindex full_reindex newest oldmtime
+
+    set qname [string tolower [file tail $portdir]]
+    set portfile [file join $directory $portdir Portfile]
+    set mtime [file mtime $portfile]
+    if {$mtime > $newest} {
+        set newest $mtime
+    }
+
+    # try to reuse the existing entry if it's still valid
+    if {$full_reindex != 1 && [dict exists $qindex $qname] && $oldmtime >= $mtime} {
+        global ui_options
+        macports_try -pass_signal {
+            set offset [dict get $qindex $qname]
+            lassign [_read_index $offset $oldfd] name len portinfo
+
+            # reuse entry if it was made from the same portdir
+            if {[dict exists $portinfo portdir] && [dict get $portinfo portdir] eq $portdir} {
+                set port_offset_info [list 0 $offset]
+
+                # handle any subports
+                set subports_ok 1
+                set subport_offset_info [list]
+                if {[dict exists $portinfo subports]} {
+                    set subports [dict get $portinfo subports]
+                    if {[llength $subports] > 0} {
+                        lappend port_offset_info $subports
+                        foreach subport $subports {
+                            set qname [string tolower $subport]
+                            if {![dict exists $qindex $qname]} {
+                                set subports_ok 0
+                                break
+                            }
+                            set offset [dict get $qindex $qname]
+                            lassign [_read_index $offset $oldfd] name len portinfo
+                            if {[string tolower $name] ne $qname
+                                || ![dict exists $portinfo portdir]
+                                || [dict get $portinfo portdir] ne $portdir} {
+                                set subports_ok 0
+                                break
+                            }
+                            lappend subport_offset_info $subport [list 0 $offset]
+                        }
+                    }
+                }
+
+                if {$subports_ok} {
+                    if {[info exists ui_options(ports_debug)]} {
+                        puts "Reusing existing entry for $portdir"
+                    }
+                    global offset_map stats
+                    dict set offset_map $portdir $port_offset_info
+                    dict incr stats skipped
+                    foreach {subport offset_info} $subport_offset_info {
+                        dict set offset_map $subport $offset_info
+                        dict incr stats skipped
+                    }
+                    return 0
                 }
             }
-            if {$status == -1} {
-                dict incr stats skipped
-            } else {
-                if {![info exists ui_options(ports_quiet)]} {
-                    set port_term [expr {$subport ne {} ? "subport $subport" : "port $portdir"}]
-                    puts "Adding $port_term"
-                }
-                global newest
-                dict incr stats total
-                if {$mtime > $newest} {
-                    set newest $mtime
-                }
+        } on error {} {
+            ui_warn "Failed to open old entry for ${portdir}, making a new one"
+            if {[info exists ui_options(ports_debug)]} {
+                puts "$::errorInfo"
             }
-            _write_index {*}$output
+        }
+    }
+    return 1
+}
+
+# send new batches to threads and process completed ones
+proc process_jobs {} {
+    global pending_batches pending_completions thread_resultvar
+
+    while {[llength $pending_batches] > 0} {
+        set tid [get_available_thread]
+        if {$tid ne {}} {
+            thread::send -async $tid [list pindex_multi [lpop pending_batches 0]] thread_resultvar
         } else {
-            error "Unknown status for job $completed_job (${portdir} $subport): $status"
-        }
-        if {[llength $subports_todo] > $subports_done} {
-            set next_subport_info [lindex $subports_todo $subports_done]
-            set jobid [tpool::post $poolid [list pindex {*}$next_subport_info]]
-            dict set pending_jobs $jobid $next_subport_info
-            incr subports_done
+            break
         }
     }
-    while {[llength $subports_todo] > $subports_done && [dict size $pending_jobs] < $maxjobs} {
-        set next_subport_info [lindex $subports_todo $subports_done]
-        set jobid [tpool::post $poolid [list pindex {*}$next_subport_info]]
-        dict set pending_jobs $jobid $next_subport_info
-        incr subports_done
-    }
-    if {$subports_done > 0} {
-        set subports_todo [lrange $subports_todo $subports_done end]
+
+    while {[llength $pending_completions] > 0} {
+        handle_completed_jobs [lpop pending_completions 0]
     }
 }
 
-# post new job to the pool
+proc split_batches {{allow_undersize 0}} {
+     global pending_ports pending_batches batch_size
+     set minsize [expr {$allow_undersize ? 1 : $batch_size}]
+     if {[llength $pending_ports] >= $minsize} {
+        lappend pending_batches $pending_ports
+        set pending_ports [list]
+    }
+}
+
+# post new job to the queue
 proc pindex_queue {portdir} {
-    global pending_jobs maxjobs poolid exit_fail
-    # Wait for a free thread
-    while {[dict size $pending_jobs] >= $maxjobs} {
-        handle_completed_jobs
-    }
-    if {$exit_fail} {
-        error "Interrupt"
+    global pending_ports offset_map
+
+    if {[_try_existing $portdir]} {
+        # Portfile needs to be parsed
+        dict set offset_map $portdir {}
+        lappend pending_ports $portdir {}
+        split_batches
     }
 
-    # Now queue the new job.
-    set jobid [tpool::post $poolid [list pindex $portdir {}]]
-    dict set pending_jobs $jobid [list $portdir {}]
+    update
+    macports::check_signals
+    process_jobs
 }
 
-proc process_remaining {} {
-    global pending_jobs poolid
-    # let remaining jobs finish
-    while {[dict size $pending_jobs] > 0} {
-        handle_completed_jobs
+# get offset info for port specified by key, waiting for job completion as needed
+proc get_port_offset {key} {
+    global offset_map available_threads thread_count thread_resultvar
+    set val [dict get $offset_map $key]
+    while {$val eq {}} {
+        if {[llength $available_threads] == $thread_count} {
+            # queue any remaining undersized batch
+            split_batches 1
+            process_jobs
+        }
+        vwait thread_resultvar
+        macports::check_signals
+        process_jobs
+        set val [dict get $offset_map $key]
     }
-    tpool::release $poolid
+    return $val
+}
+
+proc gather_entries {} {
+    global offset_map threadid_map tempportindex flush_output oldfd fd_map
+    if {[info exists oldfd]} {
+        dict set fd_map 0 $oldfd
+    }
+    set flush_output 1
+    foreach tid [dict values $threadid_map] {
+        thread::send $tid [list _start_flushing]
+    }
+    # start writing out entries, waiting for job completion as needed
+    foreach key [dict keys $offset_map] {
+        if {![dict exists $offset_map $key]} {
+            continue
+        }
+        lassign [get_port_offset $key] thread_num offset subports
+        _write_index {*}[_read_index $offset [dict get $fd_map $thread_num]]
+        foreach subport $subports {
+            if {![dict exists $offset_map $subport]} {
+                continue
+            }
+            lassign [get_port_offset $subport] thread_num offset
+            _write_index {*}[_read_index $offset [dict get $fd_map $thread_num]]
+            dict unset offset_map $subport
+        }
+    }
+    foreach tid [dict values $threadid_map] {
+        thread::release $tid
+    }
 }
 
 if {$argc > 8} {
@@ -435,7 +565,8 @@ if {[file isfile $outpath]} {
     set oldattrs [list -permissions 00644]
 }
 
-set fd [file tempfile tempportindex mports.portindex]
+set tempdir [file tempdir mports.portindex]
+set fd [file tempfile tempportindex ${tempdir}/PortIndex.new]
 
 # keys for a normal portindex
 set keepkeys [dict create]
@@ -459,8 +590,8 @@ try {
     init_threads
     # process list of portdirs
     mporttraverse pindex_queue $directory
-    # handle completed jobs
-    process_remaining
+    # write out results
+    gather_entries
 } trap {POSIX SIG SIGINT} {} {
     puts stderr "SIGINT received, terminating."
     set exit_fail 1
@@ -468,8 +599,13 @@ try {
     puts stderr "SIGTERM received, terminating."
     set exit_fail 1
 } finally {
+    if {[info exists fd_map]} {
+        foreach mapfd [dict values $fd_map] {
+            catch {close $mapfd}
+        }
+    }
     if {[info exists oldfd]} {
-        close $oldfd
+        catch {close $oldfd}
     }
     close $fd
 }
@@ -478,6 +614,7 @@ if {$exit_fail} {
 }
 
 file rename -force $tempportindex $outpath
+file delete -force $tempdir
 file mtime $outpath $newest
 file attributes $outpath {*}$oldattrs
 mports_generate_quickindex $outpath
