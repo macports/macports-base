@@ -181,7 +181,7 @@ proc init_threads {} {
     }
     append worker_init_script \n [list thread::wait]
 
-    set max_threads [macports::get_parallel_jobs 0]
+    set max_threads [expr {min([macports::get_parallel_jobs 0], 6)}]
     set available_threads [list]
     set threadid_map [dict create]
     set thread_count 0
