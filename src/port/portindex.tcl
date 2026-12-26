@@ -277,7 +277,7 @@ proc _try_existing {portdir} {
                 if {[dict exists $portinfo subports]} {
                     set subports [dict get $portinfo subports]
                     if {[llength $subports] > 0} {
-                        lappend status_map_update $subports
+                        lappend port_status_info $subports
                         foreach subport $subports {
                             set qname [string tolower $subport]
                             if {![dict exists $qindex $qname]} {
