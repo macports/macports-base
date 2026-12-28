@@ -218,7 +218,7 @@ proc get_available_thread {} {
 }
 
 proc handle_completed_jobs {completion} {
-    global status_map stats ui_options
+    global offset_map stats ui_options
     lassign $completion thread_num statuses
     foreach status_vec $statuses {
         dict incr stats total
@@ -229,7 +229,7 @@ proc handle_completed_jobs {completion} {
         set key [expr {$subport ne {} ? $subport : $portdir}]
         # 0 = success, 1 = fail
         if {$status == 0} {
-            set val [list $status $thread_num $offset_or_msg]
+            set val [list $thread_num $offset_or_msg]
             if {[llength $subports] > 0} {
                 if {![info exists ui_options(ports_quiet)]} {
                     foreach sp $subports {
@@ -238,12 +238,12 @@ proc handle_completed_jobs {completion} {
                 }
                 lappend val $subports
             }
-            dict set status_map $key $val
+            dict set offset_map $key $val
         } else {
             dict incr stats failed
             set subportmsg [expr {$subport ne {} ? " with subport '${subport}'" : {}}]
             puts stderr "Failed to parse file $portdir/Portfile${subportmsg}: $offset_or_msg"
-            dict set status_map $key [list $status]
+            dict unset offset_map $key
         }
     }
     
@@ -269,15 +269,15 @@ proc _try_existing {portdir} {
 
             # reuse entry if it was made from the same portdir
             if {[dict exists $portinfo portdir] && [dict get $portinfo portdir] eq $portdir} {
-                set port_status_info [list 0 0 $offset]
+                set port_offset_info [list 0 $offset]
 
                 # handle any subports
                 set subports_ok 1
-                set subport_status_info [list]
+                set subport_offset_info [list]
                 if {[dict exists $portinfo subports]} {
                     set subports [dict get $portinfo subports]
                     if {[llength $subports] > 0} {
-                        lappend port_status_info $subports
+                        lappend port_offset_info $subports
                         foreach subport $subports {
                             set qname [string tolower $subport]
                             if {![dict exists $qindex $qname]} {
@@ -292,7 +292,7 @@ proc _try_existing {portdir} {
                                 set subports_ok 0
                                 break
                             }
-                            lappend subport_status_info $subport [list 0 0 $offset]
+                            lappend subport_offset_info $subport [list 0 $offset]
                         }
                     }
                 }
@@ -301,11 +301,11 @@ proc _try_existing {portdir} {
                     if {[info exists ui_options(ports_debug)]} {
                         puts "Reusing existing entry for $portdir"
                     }
-                    global status_map stats
-                    dict set status_map $portdir $port_status_info
+                    global offset_map stats
+                    dict set offset_map $portdir $port_offset_info
                     dict incr stats skipped
-                    foreach {subport status_info} $subport_status_info {
-                        dict set status_map $subport $status_info
+                    foreach {subport offset_info} $subport_offset_info {
+                        dict set offset_map $subport $offset_info
                         dict incr stats skipped
                     }
                     return 0
@@ -350,11 +350,11 @@ proc split_batches {{allow_undersize 0}} {
 
 # post new job to the queue
 proc pindex_queue {portdir} {
-    global pending_ports status_map
+    global pending_ports offset_map
 
     if {[_try_existing $portdir]} {
         # Portfile needs to be parsed
-        dict set status_map $portdir {}
+        dict set offset_map $portdir {}
         lappend pending_ports $portdir {}
         split_batches
     }
@@ -364,10 +364,10 @@ proc pindex_queue {portdir} {
     process_jobs
 }
 
-# get status for port specified by key, waiting for job completion as needed
-proc get_port_status {key} {
-    global status_map available_threads thread_count thread_resultvar
-    set val [dict getwithdefault $status_map $key {}]
+# get offset info for port specified by key, waiting for job completion as needed
+proc get_port_offset {key} {
+    global offset_map available_threads thread_count thread_resultvar
+    set val [dict get $offset_map $key]
     while {$val eq {}} {
         if {[llength $available_threads] == $thread_count} {
             # queue any remaining undersized batch
@@ -377,13 +377,13 @@ proc get_port_status {key} {
         vwait thread_resultvar
         macports::check_signals
         process_jobs
-        set val [dict getwithdefault $status_map $key {}]
+        set val [dict get $offset_map $key]
     }
     return $val
 }
 
 proc gather_entries {} {
-    global status_map threadid_map tempportindex oldfd fd_map
+    global offset_map threadid_map tempportindex oldfd fd_map
     set fd_map [dict create]
     if {[info exists oldfd]} {
         dict set fd_map 0 $oldfd
@@ -393,20 +393,19 @@ proc gather_entries {} {
         dict set fd_map $threadnum [open ${tempportindex}${threadnum} r]
     }
     # start writing out entries, waiting for job completion as needed
-    foreach key [dict keys $status_map] {
-        if {![dict exists $status_map $key]} {
+    foreach key [dict keys $offset_map] {
+        if {![dict exists $offset_map $key]} {
             continue
         }
-        lassign [get_port_status $key] status thread_num offset subports
-        if {$status == 0} {
-            _write_index {*}[_read_index $offset [dict get $fd_map $thread_num]]
-            foreach subport $subports {
-                lassign [get_port_status $subport] status thread_num offset
-                if {$status == 0} {
-                    _write_index {*}[_read_index $offset [dict get $fd_map $thread_num]]
-                }
-                dict unset status_map $subport
+        lassign [get_port_offset $key] thread_num offset subports
+        _write_index {*}[_read_index $offset [dict get $fd_map $thread_num]]
+        foreach subport $subports {
+            if {![dict exists $offset_map $subport]} {
+                continue
             }
+            lassign [get_port_offset $subport] thread_num offset
+            _write_index {*}[_read_index $offset [dict get $fd_map $thread_num]]
+            dict unset offset_map $subport
         }
     }
     foreach tid [dict values $threadid_map] {
