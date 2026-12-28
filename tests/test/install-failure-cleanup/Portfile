@@ -1,0 +1,43 @@
+# -*- coding: utf-8; mode: tcl; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- vim:fenc=utf-8:ft=tcl:et:sw=4:ts=4:sts=4
+
+PortSystem      1.0
+
+name            installfailurecleanup
+version         1
+categories      test
+maintainers     nomaintainer
+description     Test port for removing the image of a failed install
+homepage        https://www.macports.org/
+platforms       darwin
+supported_archs noarch
+configure.cxx_stdlib
+
+long_description ${description}
+
+distfiles
+use_configure   no
+build           {}
+destroot        {
+    xinstall -d ${destroot}${prefix}/var/test
+    system "touch ${destroot}${prefix}/var/test/installfailurecleanup"
+}
+
+variant sigint_before description {Receive SIGINT once the image is written, before registration} {
+    pre-install {
+        rename portinstall::create_archive portinstall::_create_archive
+        proc portinstall::create_archive {args} {
+            portinstall::_create_archive {*}$args
+            exec kill -INT [pid]
+        }
+    }
+}
+
+variant sigint_after description {Receive SIGINT just after the port is registered} {
+    pre-install {
+        rename registry_install _registry_install
+        proc registry_install {args} {
+            _registry_install {*}$args
+            exec kill -INT [pid]
+        }
+    }
+}
