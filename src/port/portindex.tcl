@@ -160,7 +160,7 @@ proc init_threads {} {
     global worker_init_script keepkeys ui_options global_options \
            var_overrides directory pending_ports pending_batches \
            batch_size pending_completions max_threads thread_count \
-           available_threads threadid_map
+           available_threads threadid_map fd_map flush_output
 
     set ui_options_dict [array get ui_options]
     if {![dict exists $ui_options_dict ports_debug]} {
@@ -181,14 +181,16 @@ proc init_threads {} {
     }
     append worker_init_script \n [list thread::wait]
 
-    set max_threads [expr {min([macports::get_parallel_jobs 0], 6)}]
     set available_threads [list]
     set threadid_map [dict create]
+    set fd_map [dict create]
+    set flush_output 0
     set thread_count 0
     set pending_ports [list]
     set pending_batches [list]
     set pending_completions [list]
     set batch_size 4
+    set max_threads [expr {min([macports::get_parallel_jobs 0], 6)}]
 }
 
 # Return the ID of a thread that is available for use, or an empty
@@ -203,15 +205,20 @@ proc get_available_thread {} {
     # Create a new thread if possible.
     global max_threads thread_count
     if {$thread_count < $max_threads} {
-        global worker_init_script tempportindex threadid_map
+        global worker_init_script tempportindex threadid_map fd_map flush_output
         set free_tid [thread::create -preserved $worker_init_script]
         incr thread_count
         set perthread_init_script [list set portindex_thread_num $thread_count]
         append perthread_init_script \n \
             [list set portindex_outpath ${tempportindex}${thread_count}] \n \
             {set portindex_outfd [open $portindex_outpath w]}
+        if {$flush_output} {
+            append perthread_init_script \n \
+                [list _start_flushing]
+        }
         thread::send $free_tid $perthread_init_script
         dict set threadid_map $thread_count $free_tid
+        dict set fd_map $thread_count [open ${tempportindex}${thread_count} r]
         return $free_tid
     }
     return {}
@@ -383,14 +390,13 @@ proc get_port_offset {key} {
 }
 
 proc gather_entries {} {
-    global offset_map threadid_map tempportindex oldfd fd_map
-    set fd_map [dict create]
+    global offset_map threadid_map tempportindex flush_output oldfd fd_map
     if {[info exists oldfd]} {
         dict set fd_map 0 $oldfd
     }
-    dict for {threadnum tid} $threadid_map {
+    set flush_output 1
+    foreach tid [dict values $threadid_map] {
         thread::send $tid [list _start_flushing]
-        dict set fd_map $threadnum [open ${tempportindex}${threadnum} r]
     }
     # start writing out entries, waiting for job completion as needed
     foreach key [dict keys $offset_map] {
