@@ -193,18 +193,14 @@ proc rename_as_root {src dest} {
     }
 }
 
-# Return 1 if an archive for this port is already on disk, or the port is
-# installed with its image extracted to a directory (portimage_mode
-# directory); otherwise 0.
+# Return 1 if an archive for this port has already been fetched or the
+# port is installed and we do not need to refresh it, otherwise 0.
 proc have_existing_archive {} {
     global force_archive_refresh subport version revision portvariants
     set include_installed [expr {![tbool force_archive_refresh]}]
-    if {[find_portarchive_path $include_installed] ne ""} {
-        return 1
-    }
-    return [expr {$include_installed
-        && [registry_exists $subport $version $revision $portvariants]
-        && [file isdirectory [file rootname [get_portimage_path]]]}]
+    expr {($include_installed &&
+           [registry_exists $subport $version $revision $portvariants])
+          || [find_portarchive_path $include_installed] ne {}}
 }
 
 # Perform a standard fetch, assembling fetch urls from
