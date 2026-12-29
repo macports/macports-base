@@ -300,7 +300,6 @@ proc fetchfiles {{async no} args} {
                 set sigtypes [get_all_sigtypes]
             }
             set archive_tmp_path ${archive_path}.TMP
-            set failed_sites 0
             set archive_fetched [expr {$async_done ? [file isfile $archive_tmp_path] : 0}]
             set lastError ""
             set sig_fetched 0
@@ -338,6 +337,7 @@ proc fetchfiles {{async no} args} {
                 set async_job [list $jobid $tmpfiles]
                 return 0
             } else {
+                set failed_sites 0
                 foreach site $urlmap($url_var) {
                     set orig_site $site
                     if {[string index $site end] ne "/"} {
@@ -345,32 +345,8 @@ proc fetchfiles {{async no} args} {
                     }
                     append site ${archive.subdir}
                     set file_url [portfetch::assemble_url $site $archive]
-                    # fetch archive
-                    if {!$archive_fetched} {
-                        ui_msg "$UI_PREFIX [format [msgcat::mc "Attempting to fetch %s from %s"] $archive ${site}]"
-                        try {
-                            curlwrap fetch $orig_site $credentials {*}$fetch_options $file_url $archive_tmp_path
-                            set archive_fetched 1
-                        } trap {POSIX SIG SIGINT} {_ eOptions} {
-                            ui_debug [msgcat::mc "Aborted fetching archive due to SIGINT"]
-                            file delete -force $archive_tmp_path
-                            throw [dict get $eOptions -errorcode] [dict get $eOptions -errorinfo]
-                        } trap {POSIX SIG SIGTERM} {_ eOptions} {
-                            ui_debug [msgcat::mc "Aborted fetching archive due to SIGTERM"]
-                            file delete -force $archive_tmp_path
-                            throw [dict get $eOptions -errorcode] [dict get $eOptions -errorinfo]
-                        } on error {eMessage} {
-                            ui_debug [msgcat::mc "Fetching archive failed: %s" $eMessage]
-                            set lastError $eMessage
-                            file delete -force $archive_tmp_path
-                            incr failed_sites
-                            if {$failed_sites > 2 && ![tbool ports_binary_only] && ![_archive_available]} {
-                                break
-                            }
-                        }
-                    }
                     # fetch signature
-                    if {$archive_fetched && !$sig_fetched} {
+                    if {!$sig_fetched} {
                         # TODO: record signature type for each URL somehow
                         foreach sigtype $sigtypes {
                             set signature ${archive_path}.${sigtype}
@@ -381,11 +357,11 @@ proc fetchfiles {{async no} args} {
                                 break
                             } trap {POSIX SIG SIGINT} {_ eOptions} {
                                 ui_debug [msgcat::mc "Aborted fetching archive due to SIGINT"]
-                                file delete -force $archive_tmp_path $signature
+                                file delete -force $signature
                                 throw [dict get $eOptions -errorcode] [dict get $eOptions -errorinfo]
                             } trap {POSIX SIG SIGTERM} {_ eOptions} {
                                 ui_debug [msgcat::mc "Aborted fetching archive due to SIGTERM"]
-                                file delete -force $archive_tmp_path $signature
+                                file delete -force $signature
                                 throw [dict get $eOptions -errorcode] [dict get $eOptions -errorinfo]
                             } on error {eMessage} {
                                 ui_debug [msgcat::mc "Fetching archive signature failed: %s" $eMessage]
@@ -393,9 +369,34 @@ proc fetchfiles {{async no} args} {
                                 file delete -force $signature
                             }
                         }
-                        if {$sig_fetched} {
-                            break
+                        if {!$sig_fetched} {
+                            incr failed_sites
                         }
+                    }
+                    # fetch archive
+                    if {$sig_fetched && !$archive_fetched} {
+                        ui_msg "$UI_PREFIX [format [msgcat::mc "Attempting to fetch %s from %s"] $archive ${site}]"
+                        try {
+                            curlwrap fetch $orig_site $credentials {*}$fetch_options $file_url $archive_tmp_path
+                            set archive_fetched 1
+                            break
+                        } trap {POSIX SIG SIGINT} {_ eOptions} {
+                            ui_debug [msgcat::mc "Aborted fetching archive due to SIGINT"]
+                            file delete -force $archive_tmp_path $signature
+                            throw [dict get $eOptions -errorcode] [dict get $eOptions -errorinfo]
+                        } trap {POSIX SIG SIGTERM} {_ eOptions} {
+                            ui_debug [msgcat::mc "Aborted fetching archive due to SIGTERM"]
+                            file delete -force $archive_tmp_path $signature
+                            throw [dict get $eOptions -errorcode] [dict get $eOptions -errorinfo]
+                        } on error {eMessage} {
+                            ui_debug [msgcat::mc "Fetching archive failed: %s" $eMessage]
+                            set lastError $eMessage
+                            file delete -force $archive_tmp_path
+                            incr failed_sites
+                        }
+                    }
+                    if {$failed_sites > 2 && ![tbool ports_binary_only] && ![_archive_available]} {
+                        break
                     }
                 }
                 if {$archive_fetched && $sig_fetched} {
@@ -408,15 +409,14 @@ proc fetchfiles {{async no} args} {
                         # fall back to building from source (or error out later if binary only mode)
                         ui_warn "Failed to verify signature for archive!"
                         file delete -force $archive_path
-                        break
                     } else {
                         if {[catch {rename_as_root $archive_path ${archivefetch.fulldestpath}/${archive}} result]} {
                             ui_debug "$::errorInfo"
                             return -code error "Failed to move downloaded archive into place: $result"
                         }
                         set archive_exists 1
-                        break
                     }
+                    break
                 }
             }
         } elseif {$async} {
