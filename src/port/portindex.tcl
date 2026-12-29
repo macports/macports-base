@@ -129,8 +129,9 @@ proc _start_flushing {} {
 # End worker_init_script
 
 proc _queue_subports {subports} {
-    global pending_ports
+    global pending_ports offset_map
     foreach {portdir subport} $subports {
+        dict set offset_map $subport {}
         lappend pending_ports $portdir $subport
         split_batches
     }
