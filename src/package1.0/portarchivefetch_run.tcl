@@ -90,8 +90,7 @@ proc get_all_sigtypes {} {
 proc verify_signature {archive_path sig_path} {
     global archive_sites archivefetch.pubkeys
 
-    # Chop off the .TMP before getting extension
-    set archivetype [file extension [file rootname $archive_path]]
+    set archivetype [file extension $archive_path]
     set sigtype [file extension $sig_path]
     set pubkeys [dict create]
     foreach site $archive_sites {
@@ -275,9 +274,10 @@ proc fetchfiles {{async no} args} {
 
     foreach {url_var archive} $archivefetch_urls {
         if {![file isfile ${archivefetch.fulldestpath}/${archive}] && !$have_archive} {
+            set archive_path ${incoming_path}/${archive}
             if {$async} {
                 # Skip if something else is already fetching this file
-                if {[curlwrap_async_file_is_in_progress ${incoming_path}/${archive}]} {
+                if {[curlwrap_async_file_is_in_progress $archive_path]} {
                     return 0
                 }
             } elseif {!$async_done} {
@@ -299,14 +299,14 @@ proc fetchfiles {{async no} args} {
             if {![info exists sigtypes]} {
                 set sigtypes [get_all_sigtypes]
             }
-            set archive_tmp_path ${incoming_path}/${archive}.TMP
+            set archive_tmp_path ${archive_path}.TMP
             set failed_sites 0
             set archive_fetched [expr {$async_done ? [file isfile $archive_tmp_path] : 0}]
             set lastError ""
             set sig_fetched 0
             if {$async_done} {
                 foreach sigtype $sigtypes {
-                    set signature ${incoming_path}/${archive}.${sigtype}
+                    set signature ${archive_path}.${sigtype}
                     if {[file isfile $signature] && [file size $signature] > 0} {
                         set sig_fetched 1
                         break
@@ -318,7 +318,7 @@ proc fetchfiles {{async no} args} {
                 touch $archive_tmp_path
                 set tmpfiles [list $archive_tmp_path]
                 foreach sigtype $sigtypes {
-                    set sigpath ${incoming_path}/${archive}.${sigtype}
+                    set sigpath ${archive_path}.${sigtype}
                     lappend tmpfiles $sigpath
                     file delete -force $sigpath
                     touch $sigpath
@@ -334,7 +334,7 @@ proc fetchfiles {{async no} args} {
                 set jobid [curlwrap_async fetch_archive $credentials $fetch_options $this_urlmap \
                         [lmap site $this_urlmap {portfetch::assemble_url \
                         [expr {[string index $site end] eq "/" ? $site : "${site}/"}]${archive.subdir} $archive}] \
-                        ${incoming_path}/${archive} $sigtypes $maxfails $async_logid]
+                        $archive_path $sigtypes $maxfails $async_logid]
                 set async_job [list $jobid $tmpfiles]
                 return 0
             } else {
@@ -373,7 +373,7 @@ proc fetchfiles {{async no} args} {
                     if {$archive_fetched && !$sig_fetched} {
                         # TODO: record signature type for each URL somehow
                         foreach sigtype $sigtypes {
-                            set signature ${incoming_path}/${archive}.${sigtype}
+                            set signature ${archive_path}.${sigtype}
                             ui_msg "$UI_PREFIX [format [msgcat::mc "Attempting to fetch %s from %s"] ${archive}.${sigtype} $site]"
                             try {
                                 curlwrap fetch $orig_site $credentials {*}$fetch_options ${file_url}.${sigtype} $signature
@@ -399,16 +399,18 @@ proc fetchfiles {{async no} args} {
                     }
                 }
                 if {$archive_fetched && $sig_fetched} {
-                    fileAttrsAsRoot $archive_tmp_path [list -owner ${install.user} -group ${install.group} -permissions 0o644]
-                    set verified [verify_signature $archive_tmp_path $signature]
+                    file delete -force $archive_path
+                    file rename $archive_tmp_path $archive_path
+                    fileAttrsAsRoot $archive_path [list -owner ${install.user} -group ${install.group} -permissions 0o644]
+                    set verified [verify_signature $archive_path $signature]
                     file delete -force $signature
                     if {!$verified} {
                         # fall back to building from source (or error out later if binary only mode)
                         ui_warn "Failed to verify signature for archive!"
-                        file delete -force $archive_tmp_path
+                        file delete -force $archive_path
                         break
                     } else {
-                        if {[catch {rename_as_root $archive_tmp_path ${archivefetch.fulldestpath}/${archive}} result]} {
+                        if {[catch {rename_as_root $archive_path ${archivefetch.fulldestpath}/${archive}} result]} {
                             ui_debug "$::errorInfo"
                             return -code error "Failed to move downloaded archive into place: $result"
                         }
