@@ -227,10 +227,11 @@ proc get_available_thread {} {
 proc handle_completed_jobs {completion} {
     global offset_map stats ui_options
     lassign $completion thread_num statuses
+    set print [expr {![info exists ui_options(ports_quiet)]}]
     foreach status_vec $statuses {
         dict incr stats total
         lassign $status_vec portdir subport status offset_or_msg subports
-        if {![info exists ui_options(ports_quiet)] && $subport eq {}} {
+        if {$print && $subport eq {}} {
             puts "Adding port $portdir"
         }
         set key [expr {$subport ne {} ? $subport : $portdir}]
@@ -238,7 +239,7 @@ proc handle_completed_jobs {completion} {
         if {$status == 0} {
             set val [list $thread_num $offset_or_msg]
             if {[llength $subports] > 0} {
-                if {![info exists ui_options(ports_quiet)]} {
+                if {$print} {
                     foreach sp $subports {
                         puts "Adding subport $sp"
                     }
@@ -253,7 +254,6 @@ proc handle_completed_jobs {completion} {
             dict unset offset_map $key
         }
     }
-    
 }
 
 # Handle an existing PortIndex entry if possible
