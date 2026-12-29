@@ -144,28 +144,7 @@ namespace eval mport_fetch_thread {
                             set logphase archivefetch
                             foreach url $urls creds $credential_args {
                                 set proxy_args [get_proxy_args $url]
-                                if {!$archive_fetched} {
-                                    try {
-                                        if {$show_progress} {
-                                            set msg_priority notice
-                                        } else {
-                                            set msg_priority debug
-                                            set current_url $url
-                                        }
-                                        progress_handler $msg_priority $logphase "Attempting to fetch $url"
-                                        curl fetch --progress progress_handler {*}$proxy_args {*}$creds {*}$fixed_args $url ${outpath}.TMP
-                                        set archive_fetched 1
-                                    } on error {eMessage} {
-                                        progress_handler debug $logphase "Fetching $url failed: $eMessage"
-                                        set result [list 1 $eMessage]
-                                        incr failed_sites
-                                        if {$cancelled || ($maxfails > 0 && $failed_sites >= $maxfails)} {
-                                            break
-                                        }
-                                    }
-                                }
-                                if {$archive_fetched} {
-                                    # fetch signature
+                                if {!$sig_fetched} {
                                     foreach sigtype $sigtypes {
                                         set sigurl ${url}.${sigtype}
                                         set signature ${outpath}.${sigtype}
@@ -179,7 +158,6 @@ namespace eval mport_fetch_thread {
                                             progress_handler $msg_priority $logphase "Attempting to fetch $sigurl"
                                             curl fetch --progress progress_handler {*}$proxy_args {*}$creds {*}$fixed_args $sigurl $signature
                                             set sig_fetched 1
-                                            set fetched_sigtype $sigtype
                                             set result [list 0 1]
                                             break
                                         } on error {eMessage} {
@@ -190,11 +168,29 @@ namespace eval mport_fetch_thread {
                                             }
                                         }
                                     }
-                                    if {$sig_fetched} {
-                                        break
+                                    if {!$sig_fetched} {
+                                        incr failed_sites
                                     }
                                 }
-                                if {$cancelled} {
+                                if {$sig_fetched} {
+                                    # fetch archive
+                                    try {
+                                        if {$show_progress} {
+                                            set msg_priority notice
+                                        } else {
+                                            set msg_priority debug
+                                            set current_url $url
+                                        }
+                                        progress_handler $msg_priority $logphase "Attempting to fetch $url"
+                                        curl fetch --progress progress_handler {*}$proxy_args {*}$creds {*}$fixed_args $url ${outpath}.TMP
+                                        break
+                                    } on error {eMessage} {
+                                        progress_handler debug $logphase "Fetching $url failed: $eMessage"
+                                        set result [list 1 $eMessage]
+                                        incr failed_sites
+                                    }
+                                }
+                                if {$cancelled || ($maxfails > 0 && $failed_sites >= $maxfails)} {
                                     break
                                 }
                             }
