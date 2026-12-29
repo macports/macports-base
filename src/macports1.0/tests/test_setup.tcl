@@ -63,6 +63,7 @@ proc macports_worker_init {} {
     interp alias {} ldelete                         {} portlib::util::ldelete
     interp alias {} ln                              {} portlib::util::ln
     interp alias {} portutil::_reinplace            {} portlib::util::reinplace
+    interp alias {} supportedArchiveTypes           {} portlib::util::supportedArchiveTypes
     interp alias {} portutil::_touch                {} portlib::util::touch
     # New Registry/Receipts stuff
     interp alias {} registry_new                    {} registry::new_entry
