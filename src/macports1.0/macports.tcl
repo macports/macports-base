@@ -3727,18 +3727,27 @@ proc macports::chown {path user} {
 proc macports::verify_signature_signify {file pubkey signature} {
     set verified 0
     macports_try -pass_signal {
-        set command [list \
-            $autoconf::signify_path -V \
-            -p $pubkey \
-            -x $signature \
-            -m $file]
+        set embedded_hash 0
+        set fd [open $signature r]
+        while {[gets $fd line] >= 0} {
+            if {[string first SHA256 $line] == 0} {
+                set embedded_hash 1
+                break
+            }
+        }
+        close $fd
+        set command "[shellescape $autoconf::signify_path]\
+            [expr {$embedded_hash ? {-C} : {-V}}]\
+            -p [shellescape $pubkey]\
+            -x [shellescape $signature]\
+            [expr {$embedded_hash ? {} : {-m }}][shellescape [file tail $file]]"
         ui_debug "Invoking ${command} to verify signature"
-        run_unprivileged {exec {*}$command}
+        run_unprivileged {system -W [file dirname $file] $command}
         set verified 1
         ui_debug "$file successfully verified with public key $pubkey"
     } on error {eMessage} {
         ui_debug "$file failed to verify with public key $pubkey"
-        ui_debug "signify output: $eMessage"
+        ui_debug "command output: $eMessage"
     }
     return $verified
 }
