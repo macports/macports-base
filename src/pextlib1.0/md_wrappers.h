@@ -61,17 +61,25 @@ algo##End(ctxtype *ctx, char *buf)						\
 #define CHECKSUMFile(algo, ctxtype)						\
 static char *algo##File(const char *filename, char *buf)		\
 {														\
-    unsigned char buffer[16*1024];						\
+    unsigned char *buffer;								\
     ctxtype ctx;										\
     int f,i,j;											\
 														\
     algo##Init(&ctx);									\
     f = open(filename,O_RDONLY);						\
     if (f < 0) return 0;								\
+    buffer = malloc(16*1024);							\
+    if (!buffer) {										\
+        j = errno;										\
+        close(f);										\
+        errno = j;										\
+        return 0;										\
+    }													\
     while ((i = read(f,buffer,sizeof buffer)) > 0) {	\
         algo##Update(&ctx,buffer,i);					\
     }													\
     j = errno;											\
+    free(buffer);										\
     close(f);											\
     errno = j;											\
     if (i < 0) return 0;								\
