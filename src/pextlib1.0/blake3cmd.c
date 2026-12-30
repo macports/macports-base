@@ -35,6 +35,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -47,8 +48,7 @@
 
 static char *BLAKE3_File(const char *filename, char *buf)
 {
-    /* Feed several chunks at once so BLAKE3 can use wide SIMD. */
-    unsigned char buffer[64 * 1024];
+    unsigned char *buffer;
     blake3_hasher hasher;
     unsigned char digest[BLAKE3_DIGEST_LENGTH];
     static const char hex[] = "0123456789abcdef";
@@ -57,10 +57,19 @@ static char *BLAKE3_File(const char *filename, char *buf)
     blake3_hasher_init(&hasher);
     f = open(filename, O_RDONLY);
     if (f < 0) return 0;
+    /* Feed several chunks at once so BLAKE3 can use wide SIMD. */
+    buffer = malloc(64 * 1024);
+    if (!buffer) {
+        j = errno;
+        close(f);
+        errno = j;
+        return 0;
+    }
     while ((i = read(f, buffer, sizeof buffer)) > 0) {
         blake3_hasher_update(&hasher, buffer, i);
     }
     j = errno;
+    free(buffer);
     close(f);
     errno = j;
     if (i < 0) return 0;
