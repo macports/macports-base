@@ -34,18 +34,11 @@ variant sigint_before description {Receive SIGINT once the image is written, bef
 variant sigint_after description {Receive SIGINT just after the port is registered} {
     pre-install {
         rename registry_install _registry_install
-        proc do_sigint {name1 name2 op} {
-            if {$op eq "write"} {
-                upvar registry_install_done registry_install_done
-                if {$registry_install_done} {
-                    exec kill -INT [pid]
-                }
-            }
-        }
         proc registry_install {args} {
             upvar registry_install_done registry_install_done
             _registry_install {*}$args
-            trace add variable registry_install_done write do_sigint
+            set registry_install_done 1
+            exec kill -INT [pid]
         }
     }
 }
