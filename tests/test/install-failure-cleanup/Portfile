@@ -8,7 +8,6 @@ categories      test
 maintainers     nomaintainer
 description     Test port for removing the image of a failed install
 homepage        https://www.macports.org/
-platforms       darwin
 supported_archs noarch
 configure.cxx_stdlib
 
@@ -35,9 +34,18 @@ variant sigint_before description {Receive SIGINT once the image is written, bef
 variant sigint_after description {Receive SIGINT just after the port is registered} {
     pre-install {
         rename registry_install _registry_install
+        proc do_sigint {name1 name2 op} {
+            if {$op eq "write"} {
+                upvar registry_install_done registry_install_done
+                if {$registry_install_done} {
+                    exec kill -INT [pid]
+                }
+            }
+        }
         proc registry_install {args} {
+            upvar registry_install_done registry_install_done
             _registry_install {*}$args
-            exec kill -INT [pid]
+            trace add variable registry_install_done write do_sigint
         }
     }
 }
