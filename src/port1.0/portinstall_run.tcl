@@ -233,103 +233,130 @@ proc install_main {args} {
     variable installPlist
 
     set location [get_portimage_path]
+    # install only runs for a port that is not registered, so no registry
+    # entry owns an image directory already here. Writing the new image
+    # over it would keep its stale files.
+    file delete -force [file rootname $location]
+
+    # set up vars needed for rollback before making any changes
     set archive_path [find_portarchive_path 0]
-    if {$archive_path ne ""} {
+    if {$archive_path ne {}} {
         set install_dir [file dirname $location]
-        file mkdir $install_dir
-        file rename -force $archive_path $install_dir
-        # Clean up statefile so the state is consistent now that the
-        # archive is moved, in case anything fails from here on.
-        delete [file join [option workpath] .macports.${subport}.state]
         set location [file join $install_dir [file tail $archive_path]]
-        set current_archive_type [string range [file extension $location] 1 end]
-        set archive_metadata [extract_archive_metadata $location $current_archive_type {contents cxx_info}]
-        lassign [dict get $archive_metadata contents] installPlist file_is_binary
-        lassign [dict get $archive_metadata cxx_info] actual_cxx_stdlib cxx_stdlib_overridden
+    } elseif {$portimage_mode eq "directory"} {
+        # Special value to avoid writing archive out to disk, since
+        # only the extracted dir should be kept.
+        set archivetype tmptar
+        set location [file rootname $location]
     } else {
-        if {$portimage_mode eq "directory"} {
-            # Special value to avoid writing archive out to disk, since
-            # only the extracted dir should be kept.
-            set archivetype tmptar
-            set location [file rootname $location]
-        } else {
-            # throws an error if an unsupported value has been configured
-            archiveTypeIsSupported $portarchivetype
-            set archivetype $portarchivetype
-        }
-        # create archive from the destroot
-        create_archive $location $archivetype
+        # throws an error if an unsupported value has been configured
+        archiveTypeIsSupported $portarchivetype
+        set archivetype $portarchivetype
     }
 
-    # can't do this inside the write transaction due to deadlock issues with _get_dep_port
-    set dep_portnames [list]
-    foreach deplist [list depends_lib depends_run] {
-        if {[info exists $deplist]} {
-            foreach dep [set $deplist] {
-                set dep_portname [_get_dep_port $dep]
-                if {$dep_portname ne ""} {
-                    lappend dep_portnames $dep_portname
+    # port uninstall and port clean never remove an image that has no
+    # registry entry, so remove it if the install fails or is interrupted
+    # without registering the port.
+    set registry_install_done 0
+    try {
+        if {$archive_path ne ""} {
+            file mkdir $install_dir
+            file rename -force $archive_path $install_dir
+            # Clean up statefile so the state is consistent now that the
+            # archive is moved, in case anything fails from here on.
+            delete [file join [option workpath] .macports.${subport}.state]
+            set current_archive_type [string range [file extension $location] 1 end]
+            set archive_metadata [extract_archive_metadata $location $current_archive_type {contents cxx_info}]
+            lassign [dict get $archive_metadata contents] installPlist file_is_binary
+            lassign [dict get $archive_metadata cxx_info] actual_cxx_stdlib cxx_stdlib_overridden
+        } else {
+            # create archive or image dir from the destroot
+            create_archive $location $archivetype
+        }
+
+        # can't do this inside the write transaction due to deadlock issues with _get_dep_port
+        set dep_portnames [list]
+        foreach deplist [list depends_lib depends_run] {
+            if {[info exists $deplist]} {
+                foreach dep [set $deplist] {
+                    set dep_portname [_get_dep_port $dep]
+                    if {$dep_portname ne ""} {
+                        lappend dep_portnames $dep_portname
+                    }
                 }
             }
         }
-    }
 
-    set regref [dict create]
-    dict set regref name $subport
-    dict set regref version $version
-    dict set regref revision $revision
-    dict set regref variants $portvariants
-    dict set regref epoch $epoch
-    if {[info exists user_options(ports_requested)]} {
-        dict set regref requested $user_options(ports_requested)
-    } else {
-        dict set regref requested 0
-    }
-    lassign [_get_compatible_platform] os_platform os_major
-    dict set regref os_platform $os_platform
-    dict set regref os_major $os_major
-    dict set regref archs [get_canonical_archs]
-    if {${actual_cxx_stdlib} ne ""} {
-        dict set regref cxx_stdlib ${actual_cxx_stdlib}
-        dict set regref cxx_stdlib_overridden ${cxx_stdlib_overridden}
-    } else {
-        # no info in the archive
-        global configure.cxx_stdlib cxx_stdlib
-        dict set regref cxx_stdlib_overridden [expr {${configure.cxx_stdlib} ne $cxx_stdlib}]
-    }
-    # Trick to have a portable GMT-POSIX epoch-based time.
-    dict set regref date [expr {[clock scan now -gmt true] - [clock scan "1970-1-1 00:00:00" -gmt true]}]
-    if {[info exists requested_variants]} {
-        dict set regref requested_variants $requested_variants
-    }
-
-    dict set regref depends $dep_portnames
-
-    dict set regref location $location
-
-    if {[info exists installPlist]} {
-        dict set regref files $installPlist
-        dict set regref binary $file_is_binary
-    }
-
-    # portfile info
-    dict set regref portfile_path [file join $portpath Portfile]
-
-    # portgroup info
-    if {[info exists PortInfo(portgroups)]} {
-        set regref_pgs [list]
-        foreach pg $PortInfo(portgroups) {
-            lassign $pg pgname pgversion groupFile
-            if {[file isfile $groupFile]} {
-                lappend regref_pgs $pgname $pgversion $groupFile
-            } else {
-                ui_debug "install_main: no portgroup ${pgname}-${pgversion}.tcl found"
-            }
+        set regref [dict create]
+        dict set regref name $subport
+        dict set regref version $version
+        dict set regref revision $revision
+        dict set regref variants $portvariants
+        dict set regref epoch $epoch
+        if {[info exists user_options(ports_requested)]} {
+            dict set regref requested $user_options(ports_requested)
+        } else {
+            dict set regref requested 0
         }
-        dict set regref portgroups $regref_pgs
-    }
+        lassign [_get_compatible_platform] os_platform os_major
+        dict set regref os_platform $os_platform
+        dict set regref os_major $os_major
+        dict set regref archs [get_canonical_archs]
+        if {${actual_cxx_stdlib} ne ""} {
+            dict set regref cxx_stdlib ${actual_cxx_stdlib}
+            dict set regref cxx_stdlib_overridden ${cxx_stdlib_overridden}
+        } else {
+            # no info in the archive
+            global configure.cxx_stdlib cxx_stdlib
+            dict set regref cxx_stdlib_overridden [expr {${configure.cxx_stdlib} ne $cxx_stdlib}]
+        }
+        # Trick to have a portable GMT-POSIX epoch-based time.
+        dict set regref date [expr {[clock scan now -gmt true] - [clock scan "1970-1-1 00:00:00" -gmt true]}]
+        if {[info exists requested_variants]} {
+            dict set regref requested_variants $requested_variants
+        }
 
-    registry_install $regref
+        dict set regref depends $dep_portnames
+
+        dict set regref location $location
+
+        if {[info exists installPlist]} {
+            dict set regref files $installPlist
+            dict set regref binary $file_is_binary
+        }
+
+        # portfile info
+        dict set regref portfile_path [file join $portpath Portfile]
+
+        # portgroup info
+        if {[info exists PortInfo(portgroups)]} {
+            set regref_pgs [list]
+            foreach pg $PortInfo(portgroups) {
+                lassign $pg pgname pgversion groupFile
+                if {[file isfile $groupFile]} {
+                    lappend regref_pgs $pgname $pgversion $groupFile
+                } else {
+                    ui_debug "install_main: no portgroup ${pgname}-${pgversion}.tcl found"
+                }
+            }
+            dict set regref portgroups $regref_pgs
+        }
+
+        registry_install $regref
+        set registry_install_done 1
+    } on error {eMessage eOptions} {
+        # A signal can be raised as an error after the command it arrived
+        # in has finished, so registry_install can fail after its entry
+        # was committed.
+        if {!$registry_install_done} {
+            if {$archive_path ne {} && [file isfile $location]} {
+                # preserve the downloaded archive
+                catch {file rename -force $location $archive_path}
+            }
+            file delete -force $location
+        }
+        return -options $eOptions $eMessage
+    }
 
     return 0
 }
