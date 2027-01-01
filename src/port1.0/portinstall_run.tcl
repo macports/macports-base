@@ -237,14 +237,29 @@ proc install_main {args} {
     # entry owns an image directory already here. Writing the new image
     # over it would keep its stale files.
     file delete -force [file rootname $location]
+
+    # set up vars needed for rollback before making any changes
+    set archive_path [find_portarchive_path 0]
+    if {$archive_path ne {}} {
+        set install_dir [file dirname $location]
+        set location [file join $install_dir [file tail $archive_path]]
+    } elseif {$portimage_mode eq "directory"} {
+        # Special value to avoid writing archive out to disk, since
+        # only the extracted dir should be kept.
+        set archivetype tmptar
+        set location [file rootname $location]
+    } else {
+        # throws an error if an unsupported value has been configured
+        archiveTypeIsSupported $portarchivetype
+        set archivetype $portarchivetype
+    }
+
     # port uninstall and port clean never remove an image that has no
     # registry entry, so remove it if the install fails or is interrupted
     # without registering the port.
+    set registry_install_done 0
     try {
-        set archive_path [find_portarchive_path 0]
         if {$archive_path ne ""} {
-            set install_dir [file dirname $location]
-            set location [file join $install_dir [file tail $archive_path]]
             file mkdir $install_dir
             file rename -force $archive_path $install_dir
             # Clean up statefile so the state is consistent now that the
@@ -255,17 +270,7 @@ proc install_main {args} {
             lassign [dict get $archive_metadata contents] installPlist file_is_binary
             lassign [dict get $archive_metadata cxx_info] actual_cxx_stdlib cxx_stdlib_overridden
         } else {
-            if {$portimage_mode eq "directory"} {
-                # Special value to avoid writing archive out to disk, since
-                # only the extracted dir should be kept.
-                set archivetype tmptar
-                set location [file rootname $location]
-            } else {
-                # throws an error if an unsupported value has been configured
-                archiveTypeIsSupported $portarchivetype
-                set archivetype $portarchivetype
-            }
-            # create archive from the destroot
+            # create archive or image dir from the destroot
             create_archive $location $archivetype
         }
 
@@ -338,11 +343,16 @@ proc install_main {args} {
         }
 
         registry_install $regref
+        set registry_install_done 1
     } on error {eMessage eOptions} {
         # A signal can be raised as an error after the command it arrived
         # in has finished, so registry_install can fail after its entry
         # was committed.
-        if {![registry_exists $subport $version $revision $portvariants]} {
+        if {!$registry_install_done} {
+            if {$archive_path ne {} && [file isfile $location]} {
+                # preserve the downloaded archive
+                catch {file rename -force $location $archive_path}
+            }
             file delete -force $location
         }
         return -options $eOptions $eMessage
