@@ -1,0 +1,20 @@
+This test checks that an install which builds its image from the destroot,
+and fails or is interrupted before registering the port, removes the image
+again, that an install interrupted after registering the port keeps it, and
+that an install replaces an image directory left by an earlier one.
+
+With portimage_mode directory, the install phase extracts the image into a
+directory under software/ and then registers the port.
+
+- A regular file in place of the registry's portfiles directory makes the
+  registration fail. The install must fail there and leave no image.
+- The sigint_after variant sends SIGINT to port just after the registration
+  commits. The install must be aborted, the port registered, and its image
+  kept.
+- The sigint_before variant, installed while sigint_after is registered,
+  sends SIGINT once the image is written, before the registration. The
+  install must be aborted, the variant not registered, its image removed,
+  and the image of the registered sigint_after variant kept.
+- An image directory holding a stale file is then created for the port
+  without variants, as an unfinished install would leave it. Installing
+  that port must succeed, and the stale file must not be in its image.
