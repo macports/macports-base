@@ -45,6 +45,19 @@ Release 2.13.0 (unreleased)
     - Fix incorrect behaviour for 'port upgrade' when using -b, -p and
       --force together. (#74668, jmr in 1d0a088)
 
+    - Fix error verifying signature in trace mode for ports that change
+      prefix. (#74789, jmr in c22de54)
+
+    - Fix variants from variants.conf not being applied to dependencies
+      of an installed port being activated. (#74813, jmr in 36ba93f)
+
+    - Fix error during installation when an image directory has been
+      left behind by a previous interrupted installation.
+      (jrabinow in 681bf9b)
+
+    - Fix issues with very large binary archives.
+      (#74876, jmr in 5579463)
+
 Release 2.12.7 (2026-10-13 by jmr)
     - Fixed error verifying signatures when multiple archive sites are
       configured and use different signature types.
